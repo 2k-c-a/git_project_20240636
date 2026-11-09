@@ -1,0 +1,142 @@
+:root {
+  color-scheme: light;
+  font-family: Arial, "Malgun Gothic", sans-serif;
+  background: #eef1f6;
+  color: #202532;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  padding: clamp(12px, 4vw, 24px);
+}
+
+.calculator {
+  width: min(100%, 380px);
+  padding: clamp(16px, 5vw, 24px);
+  border-radius: 22px;
+  background:
+    linear-gradient(rgb(255 255 255 / 78%), rgb(255 255 255 / 78%)),
+    url("../img/cat-png-40363.png") center / cover no-repeat;
+  box-shadow: 0 16px 40px rgb(34 45 68 / 12%);
+}
+
+h1 {
+  margin: 0 0 18px;
+  font-size: 1.25rem;
+}
+
+.expression {
+  min-height: 24px;
+  display: block;
+  overflow: hidden;
+  color: #70798b;
+  font-size: .95rem;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.display {
+  min-height: 84px;
+  margin-bottom: 16px;
+  padding: 18px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #f3f5f9;
+  font-size: clamp(1rem, 7vw, 2rem);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scientific-notation sup {
+  font-size: .55em;
+  line-height: 0;
+  vertical-align: super;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: clamp(6px, 2vw, 10px);
+}
+
+.key {
+  min-height: clamp(44px, 8vh, 58px);
+  border: 0;
+  border-radius: 12px;
+  background: #f3f5f9;
+  color: inherit;
+  font: inherit;
+  font-size: 1.2rem;
+  cursor: pointer;
+  transition: filter 120ms ease, transform 120ms ease;
+}
+
+.key:hover {
+  filter: brightness(.96);
+}
+
+.key:active {
+  transform: scale(.96);
+}
+
+.key:focus-visible {
+  outline: 3px solid #6c7df7;
+  outline-offset: 2px;
+}
+
+.key-utility {
+  background: #e8ebf2;
+  font-size: 1rem;
+}
+
+.key-operator {
+  background: #e8edff;
+  color: #4055d6;
+}
+
+.key-equals {
+  grid-row: span 2;
+  background: #5368ea;
+  color: #fff;
+  font-size: 1.5rem;
+}
+
+.key-zero {
+  grid-column: span 2;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  body {
+    place-items: start center;
+  }
+
+  .calculator {
+    padding: 14px;
+  }
+
+  h1 {
+    margin-bottom: 8px;
+  }
+
+  .display {
+    min-height: 58px;
+    margin-bottom: 10px;
+    padding-block: 10px;
+  }
+
+  .key {
+    min-height: 40px;
+  }
+}
