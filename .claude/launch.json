@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "weather-11th",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8611", "--directory", "mobile/11th"],
+      "port": 8611
+    }
+  ]
+}
