@@ -4,8 +4,26 @@
     {
       "name": "weather-11th",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8611", "--directory", "mobile/11th"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8611",
+        "--directory",
+        "mobile/11th"
+      ],
       "port": 8611
+    },
+    {
+      "name": "movie-11th_1",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8612",
+        "--directory",
+        "mobile/11th_1"
+      ],
+      "port": 8612
     }
   ]
 }
