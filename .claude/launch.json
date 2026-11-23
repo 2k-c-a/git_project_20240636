@@ -24,6 +24,14 @@
         "mobile/11th_1"
       ],
       "port": 8612
+    },
+    {
+      "name": "bus-12th",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "mobile/12th/js/server.js"
+      ],
+      "port": 8613
     }
   ]
 }
