@@ -1,3 +1,9 @@
+## 댓글 기능 추가
+
+기존 migration 1~5가 적용된 프로젝트에는 `migrations/202610260001_comments.sql`만 한 번 추가 실행합니다. 댓글 테이블·RLS·표시명 트리거를 생성하며 기존 회원과 게시글은 유지합니다. 신규 프로젝트는 migration 7개를 파일명 순서대로 실행합니다(알고리즘 태그 추가 migration은 아래 참고).
+
+검증: `node scripts/run-db-tests.mjs --only comments --verbose` (프로젝트 루트). 로컬 임시 PostgreSQL에서 비회원·회원 A/B·프로필 없는 회원의 권한과 게시글 삭제 시 댓글 정리를 확인합니다. 실제 Supabase에서는 테스트 SQL을 실행하지 마세요.
+
 # Supabase 데이터베이스 (프로필·게시글)
 
 회원 프로필과 게시판 글의 테이블, 제약, 접근 권한(RLS), 동시 수정 방지 RPC를 SQL migration으로 관리합니다. 저장소만 복제해서는 원래 Supabase 프로젝트의 설정이 복제되지 않으므로, 새 프로젝트에서는 아래 순서대로 이 SQL을 적용합니다. 계약(컬럼·제약·RPC 인자와 결과)은 [docs/CONTRACTS.md](../docs/CONTRACTS.md) §10이 최종본입니다.
@@ -117,3 +123,5 @@ npm run test:db
 ## 학습 알고리즘 확장 (migration 5)
 
 `202610250001_learning_algorithms.sql`은 게시글 algorithm_id 허용 목록에 union-find·dijkstra·knapsack·topological-sort·two-pointers를 추가합니다. 기존 1~4 적용 프로젝트에는 **이 새 파일만** 전체를 한 트랜잭션으로 실행합니다. 새 빈 프로젝트에는 파일명 순서로 5개를 적용합니다. 데이터·테이블을 삭제하거나 예전 파일을 다시 실행하지 않습니다. 이번 개발에서는 실제 Supabase에 적용하지 않았습니다. 학습 trace는 DB 적용 없이 사용 가능합니다.
+
+`202612130001_more_algorithms.sql`은 허용 목록에 selection-sort·insertion-sort·merge-sort·quick-sort·kruskal·lis·lcs를 추가합니다(2026-12-13). 댓글 migration(`202610260001_comments.sql`)까지 적용한 프로젝트에는 **이 파일만** 한 트랜잭션으로 실행하고, 새 빈 프로젝트에는 파일명 순서로 7개를 적용합니다. 로컬 임시 PostgreSQL(`npm run test:db`)로 확인했고, 운영 프로젝트에는 2026-12-13에 적용했습니다(당시 운영 DB에는 `202610250001`도 빠져 있었지만 이 파일의 목록이 그 목록을 포함하므로 이 파일만 실행했습니다).
