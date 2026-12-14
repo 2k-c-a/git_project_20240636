@@ -1,6 +1,6 @@
 /**
  * js/block-editing.js
- * 역할: 조준(Raycaster)과 블록 설치·파괴.
+ * 역할: 조준(Raycaster)과 블록 설치·파괴, 몹 때리기, 활 쏘기.
  * 사용처: index.html 에서 <script src="js/block-editing.js"> 로 불러온다.
  * 의존: world.js, player.js (먼저 불러와야 함)
  */
@@ -58,12 +58,12 @@ function getTargetBlock() {
   ];
   // 조준한 면의 바깥쪽 칸 → 새 블록을 놓을 자리
   const outside = [block[0] + normal.x, block[1] + normal.y, block[2] + normal.z];
-  // distance: 카메라에서 닿은 점까지의 거리 (좀비와 어느 쪽이 더 가까운지 비교할 때 쓴다)
+  // distance: 카메라에서 닿은 점까지의 거리 (몹과 어느 쪽이 더 가까운지 비교할 때 쓴다)
   return { block, outside, distance: hits[0].distance };
 }
 
 /**
- * 마우스 버튼을 누르면 좀비를 때리거나 블록을 부수고(좌클릭), 블록을 놓는다(우클릭).
+ * 마우스 버튼을 누르면 몹을 때리거나 블록을 부수고(좌클릭), 블록을 놓거나 활을 쏜다(우클릭).
  * @param {MouseEvent} event
  */
 function handleMouseDown(event) {
@@ -74,10 +74,10 @@ function handleMouseDown(event) {
   const LEFT_BUTTON = 0;
   const RIGHT_BUTTON = 2;
   if (event.button === LEFT_BUTTON) {
-    // 좀비가 블록보다 가까이 조준되어 있으면 좀비를 때린다 (블록 뒤에 숨은 좀비는 못 때림)
-    const aimed = getAimedZombie();
+    // 몹이 블록보다 가까이 조준되어 있으면 몹을 때린다 (블록 뒤에 숨은 몹은 못 때림)
+    const aimed = getAimedMob();
     if (aimed !== null && (target === null || aimed.distance < target.distance)) {
-      hitZombie(aimed.zombie);
+      damageMob(aimed.mob, CONFIG.PLAYER_ATTACK_DAMAGE, state.player.position, true);
       return;
     }
     if (target === null) return; // 닿는 블록도 없으면 아무것도 안 함
@@ -88,21 +88,27 @@ function handleMouseDown(event) {
     setBlock(...target.block, null);
     spawnBreakParticles(target.block, brokenBlockType);
     // 부순 블록은 인벤토리에 들어온다 (가득 차 있으면 못 줍고 사라진다)
-    if (!addBlockToInventory(brokenBlockType)) {
+    if (!addItemToInventory(brokenBlockType)) {
       console.warn('인벤토리가 가득 차서 블록을 줍지 못했습니다.');
     }
   } else if (event.button === RIGHT_BUTTON) {
+    // 활을 고르고 있으면 블록 대신 화살을 쏜다 (한 발 쏠 때마다 1개씩 줄고, 다 쓰면 활이 사라진다)
+    if (getSelectedType() === 'bow') {
+      shootPlayerArrow();
+      useSelectedItem();
+      return;
+    }
     if (target === null) return; // 블록을 붙일 곳이 없다
     // 쌓을 수 있는 높이를 넘으면 놓지 않는다 (놓아도 보이지 않고 블록만 사라지므로)
     if (target.outside[1] >= WORLD_HEIGHT_LIMIT) return;
     // 고른 핫바 칸이 비어 있으면 놓을 블록이 없다 (가진 블록만 놓을 수 있음)
-    const blockType = getSelectedBlockType();
-    if (blockType === null) return;
+    const blockType = getSelectedType();
+    if (blockType === null || BLOCK_TYPES[blockType] === undefined) return; // 블록이 아닌 아이템은 놓을 수 없다
     // 플레이어 몸이 있는 자리에 블록을 놓으면 블록 속에 갇히므로 막는다
     if (isBlockTouchingBody(target.outside, state.player)) return;
     // 블록을 놓고 인벤토리에서 1개 뺀다
     setBlock(...target.outside, blockType);
-    useSelectedBlock();
+    useSelectedItem();
   }
 }
 

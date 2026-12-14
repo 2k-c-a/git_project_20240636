@@ -114,6 +114,50 @@ canvas {
 }
 
 /* 체력바 바깥 틀: 하단 HUD 안에서 핫바 바로 위. 너비는 HUD(=핫바) 너비를 그대로 따른다 */
+/* 레벨 숫자 + 경험치 막대 한 줄 */
+#xp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#level-label {
+  color: #ffd54a;                   /* 금색 글자 */
+  font-weight: bold;
+  font-size: 14px;
+  text-shadow: 0 0 3px black;
+  min-width: 44px;                  /* 레벨 자릿수가 늘어도 막대가 덜 흔들리게 */
+}
+#xp-bar {
+  flex: 1;                          /* 남은 가로 공간을 모두 차지 */
+  height: 8px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  border-radius: 4px;
+  overflow: hidden;
+}
+#xp-bar-fill {
+  width: 0%;                        /* js/leveling.js 가 경험치에 맞게 바꾼다 */
+  height: 100%;
+  background: #5fd35f;              /* 초록 = 경험치 */
+  transition: width 0.3s;
+}
+
+/* 알림 메시지: 화면 위쪽 가운데 */
+#message {
+  position: fixed;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  background: rgba(0, 0, 0, 0.55);
+  color: white;
+  font-size: 18px;
+  border-radius: 6px;
+  text-shadow: 0 0 3px black;
+  pointer-events: none;             /* 클릭이 게임으로 가게 */
+  white-space: nowrap;
+}
+
 #health-bar {
   height: 14px;
   background: rgba(0, 0, 0, 0.5);  /* 잃은 체력 부분은 어두운 색으로 보인다 */

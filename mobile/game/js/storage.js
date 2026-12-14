@@ -79,7 +79,8 @@ function resetSavedWorld() {
 }
 
 // ===== 2. 인벤토리 저장·불러오기 =====
-// 저장 형식 (v1): 칸 목록 배열. 칸 하나 = null 또는 { "blockType": "grass", "count": 3 }
+// 저장 형식 (v2): 칸 목록 배열. 칸 하나 = null 또는 { "type": "grass", "count": 3 } (type 은 블록 또는 아이템)
+// 예전 형식 (v1): 칸 하나 = null 또는 { "blockType": "grass", "count": 3 } → 읽을 때 v2 로 바꿔서 옮긴다
 // NOTE: 블록 저장(STORAGE_KEY)과 다른 키를 써서, 예전 블록 저장 형식은 그대로 둔다
 
 /**
@@ -95,15 +96,32 @@ function saveInventory() {
 
 /**
  * 저장된 칸 하나가 올바른 모양인지 검사한다.
- * @param {*} slot - null 또는 { blockType, count }
+ * @param {*} slot - null 또는 { type, count }
  * @returns {boolean}
  */
 function isValidSavedSlot(slot) {
   if (slot === null) return true;
   if (typeof slot !== 'object') return false;
-  const isKnownBlock = BLOCK_TYPES[slot.blockType] !== undefined;
+  const isKnownType = BLOCK_TYPES[slot.type] !== undefined || ITEM_TYPES[slot.type] !== undefined;
   const isValidCount = Number.isInteger(slot.count) && slot.count >= 1 && slot.count <= CONFIG.MAX_STACK_SIZE;
-  return isKnownBlock && isValidCount;
+  return isKnownType && isValidCount;
+}
+
+/**
+ * 저장된 인벤토리 글자를 읽는다. v2 가 없고 예전 v1 만 있으면 v1 칸을 v2 모양으로 바꿔 준다.
+ * @returns {Array|null} 칸 목록, 저장한 적이 없으면 null
+ */
+function readSavedInventorySlots() {
+  const savedText = localStorage.getItem(CONFIG.INVENTORY_STORAGE_KEY);
+  if (savedText !== null) return JSON.parse(savedText);
+  const oldText = localStorage.getItem(CONFIG.OLD_INVENTORY_STORAGE_KEY);
+  if (oldText === null) return null;
+  const oldSlots = JSON.parse(oldText);
+  if (!Array.isArray(oldSlots)) return oldSlots; // 아래에서 "배열이 아님" 오류로 처리된다
+  // { blockType, count } → { type, count }
+  return oldSlots.map((slot) => (
+    slot !== null && typeof slot === 'object' ? { type: slot.blockType, count: slot.count } : slot
+  ));
 }
 
 /**
@@ -111,15 +129,14 @@ function isValidSavedSlot(slot) {
  */
 function loadInventory() {
   try {
-    const savedText = localStorage.getItem(CONFIG.INVENTORY_STORAGE_KEY);
-    if (savedText === null) return; // 저장한 적이 없으면 빈 인벤토리로 시작
-    const savedSlots = JSON.parse(savedText);
+    const savedSlots = readSavedInventorySlots();
+    if (savedSlots === null) return; // 저장한 적이 없으면 빈 인벤토리로 시작
     if (!Array.isArray(savedSlots)) throw new Error('인벤토리 저장 데이터가 배열이 아닙니다.');
     // 칸 수만큼만 읽는다 (더 길면 나머지는 버림)
     for (let i = 0; i < CONFIG.INVENTORY_SIZE && i < savedSlots.length; i++) {
       const slot = savedSlots[i];
       if (isValidSavedSlot(slot)) {
-        inventory[i] = slot === null ? null : { blockType: slot.blockType, count: slot.count };
+        inventory[i] = slot === null ? null : { type: slot.type, count: slot.count };
       } else {
         console.warn(`인벤토리 ${i}번 칸의 저장 데이터가 잘못되어 빈 칸으로 둡니다.`);
       }

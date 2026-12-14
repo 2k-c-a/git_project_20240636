@@ -7,7 +7,7 @@
 
 // ===== 1. 설정 (값은 여기서만 바꾼다) =====
 const CONFIG = {
-  SKY_COLOR: 0x3d5a80,      // 하늘색 (좀비가 나오는 밤 분위기라 조금 어두운 파랑)
+  SKY_COLOR: 0x3d5a80,      // 하늘색 (몬스터가 나오는 밤 분위기라 조금 어두운 파랑)
   AMBIENT_LIGHT_INTENSITY: 0.45, // 전체를 은은하게 비추는 빛 세기 (낮을수록 어둡다)
   SUN_LIGHT_INTENSITY: 0.6,  // 한 방향에서 비추는 빛 세기 (면마다 밝기 차이를 만든다)
   WORLD_SEED: 20240636,     // 지형 모양을 정하는 씨앗값. 같은 값이면 항상 같은 지형이 나온다
@@ -20,14 +20,32 @@ const CONFIG = {
   TERRAIN_AMPLITUDE: 10,    // 클수록 산은 높고 계곡은 깊어진다
   SNOW_HEIGHT: 15,          // 표면 블록 높이가 이 값 이상이면 눈
   DIRT_DEPTH: 3,            // 표면 아래 흙 층 두께 (그 아래는 돌)
-  ZOMBIE_COUNT: 5,          // 동시에 나오는 좀비 수
-  ZOMBIE_SPEED: 1.5,        // 좀비 걷는 속도 (초당 블록 수, 플레이어보다 느리게)
-  ZOMBIE_SPAWN_MIN_DISTANCE: 12, // 플레이어로부터 이 거리 ~ 아래 거리 사이에 나타난다
-  ZOMBIE_SPAWN_MAX_DISTANCE: 20,
-  ZOMBIE_DESPAWN_DISTANCE: 48,   // 이보다 멀어진 좀비는 플레이어 근처로 다시 보낸다
-  ZOMBIE_STOP_DISTANCE: 0.5,     // 이만큼 가까우면 멈춘다 (플레이어 위치에서 떨리지 않게)
-  ZOMBIE_HIT_DISTANCE: 0.8,      // 좀비와 플레이어의 가로 거리가 이보다 가까우면 닿은 것 (몸 너비 0.6 + 여유)
-  ZOMBIE_DAMAGE: 10,             // 좀비에 한 번 닿을 때 줄어드는 체력
+  MONSTER_COUNT: 6,         // 동시에 나오는 몬스터 수 (좀비·거미·해골을 섞어서)
+  ANIMAL_COUNT: 8,          // 동시에 나오는 중립 동물 수 (양·소·말·천마)
+  MOB_SPAWN_MIN_DISTANCE: 12, // 플레이어로부터 이 거리 ~ 아래 거리 사이에 나타난다
+  MOB_SPAWN_MAX_DISTANCE: 20,
+  MOB_DESPAWN_DISTANCE: 48,   // 이보다 멀어진 몹은 지우고 플레이어 근처에 새로 만든다 (친해진 말은 예외)
+  MOB_STOP_DISTANCE: 0.5,     // 몬스터가 이만큼 가까우면 멈춘다 (플레이어 위치에서 떨리지 않게)
+  MOB_RESPAWN_SECONDS: 10,    // 쓰러진 몹 대신 새 몹이 나타나기까지의 시간(초) → 몹 수가 유지된다
+  MOB_KNOCKBACK_SPEED: 6,     // 맞은 몹이 뒤로 밀려나는 속도 (초당 블록 수)
+  MOB_KNOCKBACK_SECONDS: 0.25, // 밀려나는 시간(초). 이동안은 스스로 걷지 않는다
+  MOB_HIT_FLASH_SECONDS: 0.2, // 맞았을 때 빨갛게 번쩍이는 시간(초)
+  MONSTER_ATTACK_COOLDOWN_SECONDS: 1, // 몬스터 한 마리가 근접 공격 후 다시 공격하기까지의 시간(초)
+  SHIELD_DISTANCE: 2.5,     // 플레이어와 이 거리 안에 있는 중립 동물은 몬스터 공격을 대신 맞을 수 있다
+  SHIELD_CHANCE: 0.5,       // 대신 맞을 확률 (0.5 = 절반)
+  XP_PER_LEVEL: 100,        // 레벨 1 올리는 데 필요한 경험치 (좀비 경험치 10 × 10마리)
+  PLAYER_STORAGE_KEY: 'voxelWorld:player:v1', // 레벨·경험치 저장 이름
+  BOND_DISTANCE: 1.5,       // 말과 이 거리 안에 붙어 있으면 친해지는 시간이 쌓인다
+  BOND_SECONDS: 5,          // 이 시간 동안 계속 붙어 있으면 친해진다 (떨어지면 처음부터)
+  RIDE_DISTANCE: 2.5,       // 친해진 말과 이 거리 안이면 F 키로 탈 수 있다
+  RIDE_EYE_OFFSET: 0.7,     // 말을 탔을 때 눈높이 = 말 키 + 이 값
+  HORSE_JUMP_POWER: 10,     // 말을 타고 점프할 때의 시작 속도 (2칸 벽도 넘는다)
+  FLY_SPEED: 6,             // 천마를 타고 스페이스를 누르고 있을 때 올라가는 속도
+  BOW_USES: 10,             // 활 하나로 쏠 수 있는 화살 수 (다 쓰면 활이 사라지는 소모품)
+  BOW_ARROW_SPEED: 30,      // 플레이어가 쏜 화살 속도 (초당 블록 수)
+  BOW_DAMAGE: 15,           // 플레이어 화살 한 발의 피해
+  ARROW_GRAVITY: 6,         // 화살이 아래로 휘는 정도 (일반 중력보다 약하게)
+  ARROW_LIFETIME_SECONDS: 4, // 아무것도 안 맞은 화살이 사라지기까지의 시간(초)
   INVINCIBLE_SECONDS: 1,         // 피해를 입은 뒤 무적 시간 (없으면 체력이 순식간에 0이 된다)
   PLAYER_MAX_HEALTH: 100,
   HEALTH_REGEN_PER_SECOND: 2,    // 초당 회복하는 체력 (2 → 0에서 가득 찰 때까지 50초)
@@ -35,7 +53,8 @@ const CONFIG = {
   HOTBAR_SIZE: 9,           // 화면 아래에 항상 보이는 칸 수 (숫자키 1~9)
   INVENTORY_SIZE: 36,       // 인벤토리 전체 칸 수 (핫바 9칸 + 창에서만 보이는 27칸)
   MAX_STACK_SIZE: 64,       // 한 칸에 쌓을 수 있는 같은 블록의 최대 개수
-  INVENTORY_STORAGE_KEY: 'voxelWorld:inventory:v1', // 인벤토리 저장 이름 (블록 저장과 따로)
+  INVENTORY_STORAGE_KEY: 'voxelWorld:inventory:v2', // 인벤토리 저장 이름 (v2: 칸에 블록뿐 아니라 활 같은 아이템도 들어감)
+  OLD_INVENTORY_STORAGE_KEY: 'voxelWorld:inventory:v1', // 예전 형식. 있으면 v2 로 옮겨 읽는다
   REACH_DISTANCE: 5,        // 블록을 조준·설치할 수 있는 최대 거리 (블록 단위)
   PLAYER_SPEED: 5,          // 초당 이동 블록 수
   PLAYER_WIDTH: 0.6,        // 플레이어 몸 가로·세로 (1보다 작아야 한 칸 통로를 지나갈 수 있다)
@@ -50,12 +69,7 @@ const CONFIG = {
   TREE_CHANCE: 0.02,        // 잔디 한 칸에 나무가 자랄 확률 (0.02 = 100칸 중 약 2그루)
   TREE_TRUNK_MIN_HEIGHT: 4, // 나무 줄기 높이 (4 ~ 5칸 중 무작위)
   TREE_LEAF_RADIUS: 2,      // 잎이 줄기에서 옆으로 퍼지는 칸 수
-  PLAYER_ATTACK_DAMAGE: 10, // 좀비를 한 번 때릴 때 깎는 체력
-  ZOMBIE_MAX_HEALTH: 30,    // 좀비 체력 (30 ÷ 10 = 3대 맞으면 죽음)
-  ZOMBIE_KNOCKBACK_SPEED: 6,     // 맞은 좀비가 뒤로 밀려나는 속도 (초당 블록 수)
-  ZOMBIE_KNOCKBACK_SECONDS: 0.25, // 밀려나는 시간(초). 이동안은 플레이어 쪽으로 걷지 않는다
-  ZOMBIE_HIT_FLASH_SECONDS: 0.2,  // 맞았을 때 빨갛게 번쩍이는 시간(초)
-  ZOMBIE_RESPAWN_SECONDS: 10,     // 죽은 좀비가 다시 나타나기까지의 시간(초) → 좀비 수가 유지된다
+  PLAYER_ATTACK_DAMAGE: 10, // 몹을 한 번 때릴 때 깎는 체력
   STORAGE_KEY: 'voxelWorld:changedBlocks:v1', // localStorage 저장 이름 (형식을 바꾸면 v2 로 올린다)
   PARTICLE_COUNT: 12,       // 블록 하나를 부술 때 튀는 파편 수
   PARTICLE_SIZE: 0.15,      // 파편 한 변의 길이 (블록 단위)
@@ -91,4 +105,48 @@ const BLOCK_TYPES = {
   leaves: { color: 0x2f7d32, faces: { top: 'leaves', side: 'leaves', bottom: 'leaves' } },
   // 기반암: 세상 맨 아래(y = 0) 바닥. isUnbreakable 이 true 인 블록은 부술 수 없다 (밑으로 뚫고 떨어지는 것을 막음)
   bedrock: { color: 0x1e1e24, faces: { top: 'bedrock', side: 'bedrock', bottom: 'bedrock' }, isUnbreakable: true },
+};
+
+// ===== 4. 아이템 종류 (블록이 아닌 것) =====
+// 인벤토리에는 블록과 아이템이 함께 들어간다. icon 은 assets/textures/<icon>.png
+const ITEM_TYPES = {
+  // 활: 오른쪽 클릭으로 화살을 쏜다. 칸의 숫자 = 남은 화살 수 (0이 되면 활이 사라짐)
+  bow: { icon: 'bow' },
+};
+
+// ===== 5. 몹(움직이는 생물) 종류 =====
+// category: 'monster' 는 플레이어를 공격, 'animal' 은 공격하지 않는 중립 몹
+// width·height: 충돌 상자 크기, speed: 걷는 속도(초당 블록), spawnWeight: 같은 category 안에서 나올 비율
+// xp: 플레이어가 쓰러뜨리면 얻는 경험치, particleColor: 쓰러질 때 튀는 파편 색
+const MOB_TYPES = {
+  zombie: {
+    category: 'monster', spawnWeight: 50, maxHealth: 30, speed: 1.5, width: 0.6, height: 1.8,
+    attack: 'melee', damage: 10, xp: 10, particleColor: 0x3b6e5a,
+  },
+  spider: {
+    // 납작하고 빠르며 높이 뛴다. 키가 작아 한 칸 높이 틈도 지나간다
+    category: 'monster', spawnWeight: 25, maxHealth: 20, speed: 2.8, width: 0.9, height: 0.9,
+    attack: 'melee', damage: 6, xp: 15, jumpPower: 10, particleColor: 0x2b2420,
+  },
+  skeleton: {
+    // 거리를 두고 화살을 쏜다. 쓰러뜨리면 dropChance 확률로 활(drop)을 준다
+    category: 'monster', spawnWeight: 25, maxHealth: 24, speed: 1.3, width: 0.6, height: 1.8,
+    attack: 'ranged', damage: 8, xp: 20, particleColor: 0xdedbd2,
+    keepDistance: 8,       // 이 거리쯤을 유지하려 한다
+    shootRange: 16,        // 이 거리 안이면 쏜다
+    shootCooldownSeconds: 2.5,
+    arrowSpeed: 18,
+    drop: 'bow', dropChance: 0.5,
+  },
+  sheep: { category: 'animal', spawnWeight: 35, maxHealth: 16, speed: 1.0, width: 0.8, height: 1.1, particleColor: 0xf2f2ee },
+  cow: { category: 'animal', spawnWeight: 35, maxHealth: 20, speed: 0.9, width: 0.9, height: 1.4, particleColor: 0x5a3b26 },
+  horse: {
+    category: 'animal', spawnWeight: 27, maxHealth: 30, speed: 1.2, width: 0.9, height: 1.6, particleColor: 0x8b5a2b,
+    isRideable: true, rideSpeed: 9,
+  },
+  skyHorse: {
+    // 천마: 뿔과 날개가 달린 희귀한 말 (spawnWeight 가 작아 잘 안 나옴). 타면 하늘을 난다
+    category: 'animal', spawnWeight: 3, maxHealth: 40, speed: 1.4, width: 0.9, height: 1.6, particleColor: 0xf4f1ff,
+    isRideable: true, rideSpeed: 11, canFly: true,
+  },
 };

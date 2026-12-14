@@ -14,11 +14,15 @@
   <div id="start-screen">
     <h1>Voxel World</h1>
     <p>화면을 클릭하면 시작합니다</p>
-    <p class="help-text">마우스: 시야 회전 · WASD: 이동 · 좌클릭: 부수기·좀비 공격 · 우클릭: 놓기 · 1~9: 핫바 선택 · I: 인벤토리 · ESC: 일시정지</p>
+    <p class="help-text">마우스: 시야 회전 · WASD: 이동 · 좌클릭: 부수기·공격 · 우클릭: 놓기·활 쏘기 · 1~9: 핫바 선택 · I: 인벤토리 · F: 말 타기·내리기 · ESC: 일시정지</p>
+    <p class="help-text">몬스터(좀비·거미·해골)를 쓰러뜨리면 경험치 · 말 옆에 5초 동안 딱 붙어 있으면 친해져서 탈 수 있다</p>
   </div>
 
   <!-- 조준점: 화면 정가운데에 표시되어 어떤 블록을 가리키는지 알려 준다 -->
   <div id="crosshair">+</div>
+
+  <!-- 알림 메시지: 경험치·레벨 업·말과 친해짐 등을 잠깐 보여 준다 (js/ui.js 의 showMessage) -->
+  <div id="message" class="is-hidden"></div>
 
   <!-- 게임 오버 안내: 체력이 0이 되면 보인다 (처음에는 is-hidden 으로 숨김) -->
   <div id="game-over-screen" class="is-hidden">
@@ -28,6 +32,13 @@
 
   <!-- 하단 HUD: 체력바와 핫바를 위아래로 묶어 화면 아래 가운데에 둔다 -->
   <div id="bottom-hud">
+    <!-- 레벨과 경험치 막대: 초록 막대가 다 차면 레벨이 오른다 -->
+    <div id="xp-row">
+      <span id="level-label">Lv 1</span>
+      <div id="xp-bar">
+        <div id="xp-bar-fill"></div>
+      </div>
+    </div>
     <!-- 체력바: 바깥 틀(health-bar) 안의 빨간 막대(health-bar-fill) 너비로 남은 체력을 보여 준다 -->
     <div id="health-bar">
       <div id="health-bar-fill"></div>
@@ -59,8 +70,12 @@
   <script src="js/block-editing.js"></script> <!-- 블록 설치·파괴 -->
   <script src="js/storage.js"></script>       <!-- 저장·불러오기 -->
   <script src="js/particles.js"></script>     <!-- 파괴 파편 -->
-  <script src="js/zombies.js"></script>       <!-- 좀비 -->
+  <script src="js/mob-models.js"></script>    <!-- 몹 모양 -->
+  <script src="js/mobs.js"></script>          <!-- 몬스터·동물 -->
+  <script src="js/arrows.js"></script>        <!-- 화살 -->
+  <script src="js/riding.js"></script>        <!-- 말 타기 -->
   <script src="js/inventory.js"></script>     <!-- 인벤토리·핫바 -->
+  <script src="js/leveling.js"></script>      <!-- 경험치·레벨 -->
   <script src="js/ui.js"></script>            <!-- 체력바·게임 오버 -->
   <script src="js/main.js"></script>          <!-- 갱신·게임 루프 (반드시 맨 마지막) -->
 </body>

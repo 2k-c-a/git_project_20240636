@@ -40,24 +40,18 @@ function update(dt) {
   // 게임 중일 때만 움직인다 (게임 오버거나 인벤토리 창이 열려 있으면 멈춤)
   if (state.isPlaying && !state.isGameOver && !state.isInventoryOpen) {
     const direction = getMoveDirection();
-    // 가로 속도는 키 입력으로 바로 정한다 (실제 이동은 updateBody 에서 속도 × 시간으로 계산)
-    player.velocity.x = direction.x * CONFIG.PLAYER_SPEED;
-    player.velocity.z = direction.z * CONFIG.PLAYER_SPEED;
-    // 점프: 바닥에 서 있을 때만 위로 튀어 오른다 (공중 점프 금지)
-    if (state.pressedKeys.has('Space') && player.isOnGround) {
-      player.velocity.y = CONFIG.JUMP_POWER;
+    if (state.riddenMob !== null) {
+      // 말을 타고 있으면 플레이어 대신 말이 움직인다
+      updateRiding(direction, dt);
+    } else {
+      updatePlayerOnFoot(direction, dt);
     }
-    // 중력·충돌을 적용해 실제로 움직인다
-    updateBody(player, dt);
-    // 혹시 세상 밖으로 떨어지면 처음 자리로 되돌린다
-    if (player.position.y < CONFIG.FALL_LIMIT_Y) {
-      player.position.copy(SPAWN_POSITION);
-      player.velocity.set(0, 0, 0);
-    }
-    // 좀비가 플레이어를 쫓아온다
-    updateZombies(dt);
-    // 좀비에 닿았으면 체력이 준다
-    checkZombieHits(dt);
+    // 몬스터는 쫓아오고 동물은 어슬렁거린다 (말과 친해지기도 여기서)
+    updateMobs(dt);
+    // 화살 날리기·맞히기
+    updateArrows(dt);
+    // 맞은 뒤 무적 시간 줄이기
+    updateInvincibility(dt);
     // 맞은 지 조금 지나면 체력이 천천히 찬다
     regenerateHealth(dt);
   }
@@ -66,14 +60,39 @@ function update(dt) {
   updateChunks(CONFIG.CHUNKS_PER_FRAME);
   // 파편 움직이기·정리
   updateParticles(dt);
+  // 알림 메시지 시간 줄이기
+  updateMessage(dt);
 
-  // 카메라를 플레이어 눈높이에 두고, 바라보는 각도를 적용한다
+  // 카메라를 플레이어 눈높이에 두고, 바라보는 각도를 적용한다 (말을 타면 더 높다)
   camera.position.set(
     player.position.x,
-    player.position.y + CONFIG.PLAYER_EYE_HEIGHT,
+    player.position.y + getEyeHeight(),
     player.position.z
   );
   camera.rotation.set(state.pitch, state.yaw, 0);
+}
+
+/**
+ * 걸어 다닐 때 플레이어를 움직인다. (말을 타지 않았을 때)
+ * @param {THREE.Vector3} direction - 키 입력으로 구한 가로 방향
+ * @param {number} dt - 흐른 시간(초)
+ */
+function updatePlayerOnFoot(direction, dt) {
+  const player = state.player;
+  // 가로 속도는 키 입력으로 바로 정한다 (실제 이동은 updateBody 에서 속도 × 시간으로 계산)
+  player.velocity.x = direction.x * CONFIG.PLAYER_SPEED;
+  player.velocity.z = direction.z * CONFIG.PLAYER_SPEED;
+  // 점프: 바닥에 서 있을 때만 위로 튀어 오른다 (공중 점프 금지)
+  if (state.pressedKeys.has('Space') && player.isOnGround) {
+    player.velocity.y = CONFIG.JUMP_POWER;
+  }
+  // 중력·충돌을 적용해 실제로 움직인다
+  updateBody(player, dt);
+  // 혹시 세상 밖으로 떨어지면 처음 자리로 되돌린다
+  if (player.position.y < CONFIG.FALL_LIMIT_Y) {
+    player.position.copy(SPAWN_POSITION);
+    player.velocity.set(0, 0, 0);
+  }
 }
 
 // ===== 2. 게임 루프 (입력 → 갱신 → 그리기) =====
@@ -99,8 +118,11 @@ loadChangedBlocks();
 // 저장해 둔 인벤토리를 불러와 핫바를 그린다
 loadInventory();
 renderInventory();
-// 좀비를 만든다
-initZombies();
+// 저장해 둔 레벨·경험치를 불러와 경험치 막대를 그린다
+loadPlayerProgress();
+updateXpBar();
+// 몬스터와 동물을 만든다
+initMobs();
 // 시작 전에 발밑과 바로 옆 청크(3×3 = 9개)는 미리 만들어 둔다 (나머지는 게임 루프에서 조금씩)
 updateChunks(9);
 // 게임 루프 시작

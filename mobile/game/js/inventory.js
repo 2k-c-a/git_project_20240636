@@ -1,12 +1,13 @@
 /**
  * js/inventory.js
- * 역할: 인벤토리. 부순 블록을 모으고, 가진 블록만 놓게 하며, 하단 핫바와 I 키 인벤토리 창을 그린다.
+ * 역할: 인벤토리. 부순 블록과 아이템(활)을 모으고, 가진 블록만 놓게 하며, 하단 핫바와 I 키 인벤토리 창을 그린다.
  * 사용처: index.html 에서 <script src="js/inventory.js"> 로 불러온다.
  * 의존: config.js, player.js, storage.js (먼저 불러와야 함)
  */
 
 // ===== 1. 인벤토리 데이터 =====
-// 인벤토리 칸 목록. 칸 하나 = null(빈 칸) 또는 { blockType: 'grass', count: 3 }
+// 인벤토리 칸 목록. 칸 하나 = null(빈 칸) 또는 { type: 'grass', count: 3 }
+// type 은 BLOCK_TYPES 의 키(블록) 또는 ITEM_TYPES 의 키(아이템, 예: 'bow')
 // 0 ~ HOTBAR_SIZE-1 번 칸이 화면 아래에 항상 보이는 핫바, 나머지는 인벤토리 창에서만 보인다
 const inventory = new Array(CONFIG.INVENTORY_SIZE).fill(null);
 // 지금 고른 핫바 칸 번호 (0부터). 우클릭하면 이 칸의 블록을 놓는다
@@ -15,14 +16,14 @@ let selectedHotbarIndex = 0;
 let heldSlotIndex = null;
 
 /**
- * 블록 1개를 인벤토리에 넣는다. 같은 종류가 있는 칸에 먼저 쌓고, 없으면 빈 칸에 넣는다.
- * @param {string} blockType - 블록 종류
+ * 블록 또는 아이템 1개를 인벤토리에 넣는다. 같은 종류가 있는 칸에 먼저 쌓고, 없으면 빈 칸에 넣는다.
+ * @param {string} type - 블록 종류 또는 아이템 종류
  * @returns {boolean} 넣었으면 true, 인벤토리가 가득 차서 못 넣었으면 false
  */
-function addBlockToInventory(blockType) {
+function addItemToInventory(type) {
   // 1) 같은 종류이고 아직 덜 찬 칸을 찾는다 (핫바부터 차례로)
   let slotIndex = inventory.findIndex(
-    (slot) => slot !== null && slot.blockType === blockType && slot.count < CONFIG.MAX_STACK_SIZE
+    (slot) => slot !== null && slot.type === type && slot.count < CONFIG.MAX_STACK_SIZE
   );
   // 2) 없으면 첫 번째 빈 칸
   if (slotIndex === -1) slotIndex = inventory.indexOf(null);
@@ -30,7 +31,7 @@ function addBlockToInventory(blockType) {
   if (slotIndex === -1) return false;
 
   if (inventory[slotIndex] === null) {
-    inventory[slotIndex] = { blockType, count: 0 };
+    inventory[slotIndex] = { type, count: 0 };
   }
   inventory[slotIndex].count += 1;
   handleInventoryChanged();
@@ -38,18 +39,18 @@ function addBlockToInventory(blockType) {
 }
 
 /**
- * 지금 고른 핫바 칸의 블록 종류를 알려 준다.
+ * 지금 고른 핫바 칸에 든 것의 종류를 알려 준다. (블록일 수도, 아이템일 수도 있다)
  * @returns {string|null} 빈 칸이면 null
  */
-function getSelectedBlockType() {
+function getSelectedType() {
   const slot = inventory[selectedHotbarIndex];
-  return slot === null ? null : slot.blockType;
+  return slot === null ? null : slot.type;
 }
 
 /**
- * 고른 핫바 칸에서 블록 1개를 뺀다. 0개가 되면 빈 칸이 된다.
+ * 고른 핫바 칸에서 1개를 뺀다. (블록을 놓거나 활을 쏠 때) 0개가 되면 빈 칸이 된다.
  */
-function useSelectedBlock() {
+function useSelectedItem() {
   const slot = inventory[selectedHotbarIndex];
   if (slot === null) return;
   slot.count -= 1;
@@ -92,10 +93,13 @@ function createSlotElement(slotIndex) {
   element.dataset.slotIndex = slotIndex; // 클릭했을 때 몇 번 칸인지 알기 위해
 
   if (slot !== null) {
-    // 블록 그림: 그 블록의 윗면 텍스처를 쓴다
+    // 그림: 블록이면 윗면 텍스처, 아이템이면 아이콘을 쓴다
     const image = document.createElement('img');
-    image.src = `assets/textures/${BLOCK_TYPES[slot.blockType].faces.top}.png`;
-    image.alt = slot.blockType;
+    const textureName = BLOCK_TYPES[slot.type] !== undefined
+      ? BLOCK_TYPES[slot.type].faces.top
+      : ITEM_TYPES[slot.type].icon;
+    image.src = `assets/textures/${textureName}.png`;
+    image.alt = slot.type;
     element.appendChild(image);
     // 가진 개수 (오른쪽 아래)
     const countLabel = document.createElement('span');
@@ -224,7 +228,7 @@ function moveInventorySlot(fromIndex, toIndex) {
   if (fromIndex === toIndex) return; // 같은 칸을 다시 누르면 내려놓기만 한다
   const fromSlot = inventory[fromIndex];
   const toSlot = inventory[toIndex];
-  if (toSlot !== null && toSlot.blockType === fromSlot.blockType) {
+  if (toSlot !== null && toSlot.type === fromSlot.type) {
     // 합치기: 받는 칸이 가득 차면 남은 것은 원래 칸에 둔다
     const movedCount = Math.min(fromSlot.count, CONFIG.MAX_STACK_SIZE - toSlot.count);
     toSlot.count += movedCount;
