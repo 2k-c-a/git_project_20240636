@@ -1,6 +1,6 @@
 /**
  * js/storage.js
- * 역할: 바뀐 블록을 localStorage 에 저장·불러오기·초기화(R 키).
+ * 역할: 바뀐 블록과 인벤토리를 localStorage 에 저장·불러오기·초기화(R 키).
  * 사용처: index.html 에서 <script src="js/storage.js"> 로 불러온다.
  * 의존: config.js, world.js (먼저 불러와야 함)
  */
@@ -69,10 +69,64 @@ function loadChangedBlocks() {
 function resetSavedWorld() {
   localStorage.removeItem(CONFIG.STORAGE_KEY);
   changedBlocks.clear();
+  // 인벤토리도 비운다 (안 비우면 초기화 → 다시 부수기로 블록을 끝없이 불릴 수 있다)
+  clearInventory();
   // 화면에 있는 청크를 모두 다시 그려 원래 지형으로 돌린다
   for (const key of [...chunkMeshes.keys()]) {
     const [chunkX, chunkZ] = key.split(',').map(Number);
     buildChunk(chunkX, chunkZ);
+  }
+}
+
+// ===== 2. 인벤토리 저장·불러오기 =====
+// 저장 형식 (v1): 칸 목록 배열. 칸 하나 = null 또는 { "blockType": "grass", "count": 3 }
+// NOTE: 블록 저장(STORAGE_KEY)과 다른 키를 써서, 예전 블록 저장 형식은 그대로 둔다
+
+/**
+ * 인벤토리를 localStorage 에 저장한다.
+ */
+function saveInventory() {
+  try {
+    localStorage.setItem(CONFIG.INVENTORY_STORAGE_KEY, JSON.stringify(inventory));
+  } catch (error) {
+    console.error('인벤토리를 저장하지 못했습니다:', error);
+  }
+}
+
+/**
+ * 저장된 칸 하나가 올바른 모양인지 검사한다.
+ * @param {*} slot - null 또는 { blockType, count }
+ * @returns {boolean}
+ */
+function isValidSavedSlot(slot) {
+  if (slot === null) return true;
+  if (typeof slot !== 'object') return false;
+  const isKnownBlock = BLOCK_TYPES[slot.blockType] !== undefined;
+  const isValidCount = Number.isInteger(slot.count) && slot.count >= 1 && slot.count <= CONFIG.MAX_STACK_SIZE;
+  return isKnownBlock && isValidCount;
+}
+
+/**
+ * localStorage 에서 인벤토리를 읽어 온다. 깨진 칸은 빈 칸으로 둔다.
+ */
+function loadInventory() {
+  try {
+    const savedText = localStorage.getItem(CONFIG.INVENTORY_STORAGE_KEY);
+    if (savedText === null) return; // 저장한 적이 없으면 빈 인벤토리로 시작
+    const savedSlots = JSON.parse(savedText);
+    if (!Array.isArray(savedSlots)) throw new Error('인벤토리 저장 데이터가 배열이 아닙니다.');
+    // 칸 수만큼만 읽는다 (더 길면 나머지는 버림)
+    for (let i = 0; i < CONFIG.INVENTORY_SIZE && i < savedSlots.length; i++) {
+      const slot = savedSlots[i];
+      if (isValidSavedSlot(slot)) {
+        inventory[i] = slot === null ? null : { blockType: slot.blockType, count: slot.count };
+      } else {
+        console.warn(`인벤토리 ${i}번 칸의 저장 데이터가 잘못되어 빈 칸으로 둡니다.`);
+      }
+    }
+  } catch (error) {
+    console.warn('인벤토리 저장 데이터를 읽지 못해 빈 인벤토리로 시작합니다:', error);
+    inventory.fill(null);
   }
 }
 

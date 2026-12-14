@@ -37,8 +37,8 @@ function getMoveDirection() {
  */
 function update(dt) {
   const player = state.player;
-  // 게임 중일 때만 움직인다 (게임 오버면 멈춤)
-  if (state.isPlaying && !state.isGameOver) {
+  // 게임 중일 때만 움직인다 (게임 오버거나 인벤토리 창이 열려 있으면 멈춤)
+  if (state.isPlaying && !state.isGameOver && !state.isInventoryOpen) {
     const direction = getMoveDirection();
     // 가로 속도는 키 입력으로 바로 정한다 (실제 이동은 updateBody 에서 속도 × 시간으로 계산)
     player.velocity.x = direction.x * CONFIG.PLAYER_SPEED;
@@ -96,6 +96,9 @@ function gameLoop() {
 
 // 저장해 둔 블록 변경 내용을 먼저 불러온다 (청크를 만들기 전에 해야 반영된다)
 loadChangedBlocks();
+// 저장해 둔 인벤토리를 불러와 핫바를 그린다
+loadInventory();
+renderInventory();
 // 좀비를 만든다
 initZombies();
 // 시작 전에 발밑과 바로 옆 청크(3×3 = 9개)는 미리 만들어 둔다 (나머지는 게임 루프에서 조금씩)

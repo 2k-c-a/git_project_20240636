@@ -1,50 +1,11 @@
 /**
  * js/ui.js
- * 역할: 화면 표시(HUD): 인벤토리, 체력바, 게임 오버 화면.
+ * 역할: 화면 표시(HUD): 체력바, 게임 오버 화면. (인벤토리는 inventory.js)
  * 사용처: index.html 에서 <script src="js/ui.js"> 로 불러온다.
  * 의존: player.js, zombies.js (먼저 불러와야 함)
  */
 
-// ===== 1. 인벤토리 =====
-// HTML 의 인벤토리 막대와 칸들 (id 'inventory-bar' ↔ 변수 inventoryBar)
-const inventoryBar = document.getElementById('inventory-bar');
-const inventorySlots = inventoryBar.querySelectorAll('.inventory-slot');
-
-/**
- * 인벤토리의 index 번째 칸을 선택한다.
- * @param {number} index - 0부터 시작하는 칸 번호
- */
-function selectInventorySlot(index) {
-  const slot = inventorySlots[index];
-  if (slot === undefined) return; // 없는 칸이면 무시
-  // HTML 의 data-block-type 값이 블록 종류 키
-  const blockType = slot.dataset.blockType;
-  // HTML 과 main.js 의 이름이 어긋났을 때 조용히 넘어가지 않고 알려 준다
-  if (BLOCK_TYPES[blockType] === undefined) {
-    console.warn(`인벤토리 칸의 블록 종류 '${blockType}' 가 BLOCK_TYPES 에 없습니다.`);
-    return;
-  }
-  state.selectedBlockType = blockType;
-  // 선택된 칸에만 is-selected 클래스를 붙인다 (CSS 가 빨간 테두리를 그림)
-  inventorySlots.forEach((otherSlot, otherIndex) => {
-    otherSlot.classList.toggle('is-selected', otherIndex === index);
-  });
-}
-
-/**
- * 숫자키(1, 2, 3 ...)를 누르면 해당 칸을 선택한다.
- * @param {KeyboardEvent} event
- */
-function handleInventoryKey(event) {
-  // event.code 예: 'Digit1' → 끝의 숫자만 떼어 낸다
-  if (!event.code.startsWith('Digit')) return;
-  const slotNumber = Number(event.code.slice('Digit'.length));
-  // 화면의 번호는 1부터, 배열 번호는 0부터 시작하므로 1을 뺀다
-  selectInventorySlot(slotNumber - 1);
-}
-document.addEventListener('keydown', handleInventoryKey);
-
-// ===== 2. 체력과 게임 오버 =====
+// ===== 1. 체력과 게임 오버 =====
 // HTML 요소들 (id 철자가 index.html 과 같아야 함)
 const healthBarFill = document.getElementById('health-bar-fill');
 const gameOverScreen = document.getElementById('game-over-screen');

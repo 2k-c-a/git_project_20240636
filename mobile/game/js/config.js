@@ -32,6 +32,10 @@ const CONFIG = {
   PLAYER_MAX_HEALTH: 100,
   HEALTH_REGEN_PER_SECOND: 2,    // 초당 회복하는 체력 (2 → 0에서 가득 찰 때까지 50초)
   HEALTH_REGEN_DELAY_SECONDS: 3, // 마지막으로 맞은 뒤 이 시간이 지나야 회복이 시작된다 (맞는 중에 회복되면 긴장감이 없음)
+  HOTBAR_SIZE: 9,           // 화면 아래에 항상 보이는 칸 수 (숫자키 1~9)
+  INVENTORY_SIZE: 36,       // 인벤토리 전체 칸 수 (핫바 9칸 + 창에서만 보이는 27칸)
+  MAX_STACK_SIZE: 64,       // 한 칸에 쌓을 수 있는 같은 블록의 최대 개수
+  INVENTORY_STORAGE_KEY: 'voxelWorld:inventory:v1', // 인벤토리 저장 이름 (블록 저장과 따로)
   REACH_DISTANCE: 5,        // 블록을 조준·설치할 수 있는 최대 거리 (블록 단위)
   PLAYER_SPEED: 5,          // 초당 이동 블록 수
   PLAYER_WIDTH: 0.6,        // 플레이어 몸 가로·세로 (1보다 작아야 한 칸 통로를 지나갈 수 있다)

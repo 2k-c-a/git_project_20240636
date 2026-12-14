@@ -33,7 +33,7 @@ const state = {
   pitch: 0,                                 // 위아래로 든 각도(라디안)
   player: createBody(SPAWN_POSITION, CONFIG.PLAYER_WIDTH, CONFIG.PLAYER_HEIGHT),
   pressedKeys: new Set(),                   // 지금 눌려 있는 키 목록
-  selectedBlockType: 'grass',               // 우클릭으로 놓을 블록 종류 (인벤토리에서 고름)
+  isInventoryOpen: false,                   // I 키 인벤토리 창이 열려 있는가 (열려 있는 동안 게임은 멈춤)
   health: CONFIG.PLAYER_MAX_HEALTH,         // 남은 체력
   invincibleSeconds: 0,                     // 남은 무적 시간(초). 0보다 크면 피해를 받지 않는다
   secondsSinceDamage: 0,                    // 마지막으로 피해를 입은 뒤 흐른 시간(초). 회복 시작 판단에 쓴다
@@ -142,8 +142,8 @@ startScreen.addEventListener('click', lockPointer);
 function handlePointerLockChange() {
   // 지금 잠긴 대상이 우리 그림판이면 게임 중
   state.isPlaying = document.pointerLockElement === renderer.domElement;
-  // 게임 중이 아니면 안내 화면을 보여 준다 (단, 게임 오버 중에는 게임 오버 화면이 대신 보인다)
-  startScreen.classList.toggle('is-hidden', state.isPlaying || state.isGameOver);
+  // 게임 중이 아니면 안내 화면을 보여 준다 (단, 게임 오버 화면이나 인벤토리 창이 떠 있으면 그것이 대신 보인다)
+  startScreen.classList.toggle('is-hidden', state.isPlaying || state.isGameOver || state.isInventoryOpen);
 }
 document.addEventListener('pointerlockchange', handlePointerLockChange);
 

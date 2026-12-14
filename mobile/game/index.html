@@ -14,16 +14,11 @@
   <div id="start-screen">
     <h1>Voxel World</h1>
     <p>화면을 클릭하면 시작합니다</p>
-    <p class="help-text">마우스: 시야 회전 · WASD: 이동 · 좌클릭: 부수기 · 우클릭: 놓기 · 1~4: 블록 선택 · ESC: 일시정지</p>
+    <p class="help-text">마우스: 시야 회전 · WASD: 이동 · 좌클릭: 부수기 · 우클릭: 놓기 · 1~9: 핫바 선택 · I: 인벤토리 · ESC: 일시정지</p>
   </div>
 
   <!-- 조준점: 화면 정가운데에 표시되어 어떤 블록을 가리키는지 알려 준다 -->
   <div id="crosshair">+</div>
-
-  <!-- 체력바: 바깥 틀(health-bar) 안의 빨간 막대(health-bar-fill) 너비로 남은 체력을 보여 준다 -->
-  <div id="health-bar">
-    <div id="health-bar-fill"></div>
-  </div>
 
   <!-- 게임 오버 안내: 체력이 0이 되면 보인다 (처음에는 is-hidden 으로 숨김) -->
   <div id="game-over-screen" class="is-hidden">
@@ -31,23 +26,23 @@
     <p>화면을 클릭하면 다시 시작합니다</p>
   </div>
 
-  <!-- 인벤토리:숫자키 1~4 로 놓을 블록을 고른다. data-block-type 은 js/config.js 의 블록 종류 키와 같아야 한다 -->
-  <div id="inventory-bar">
-    <div class="inventory-slot is-selected" data-block-type="grass">
-      <img src="assets/textures/grass-top.png" alt="잔디">
-      <span class="slot-number">1</span>
+  <!-- 하단 HUD: 체력바와 핫바를 위아래로 묶어 화면 아래 가운데에 둔다 -->
+  <div id="bottom-hud">
+    <!-- 체력바: 바깥 틀(health-bar) 안의 빨간 막대(health-bar-fill) 너비로 남은 체력을 보여 준다 -->
+    <div id="health-bar">
+      <div id="health-bar-fill"></div>
     </div>
-    <div class="inventory-slot" data-block-type="wood">
-      <img src="assets/textures/wood.png" alt="나무">
-      <span class="slot-number">2</span>
-    </div>
-    <div class="inventory-slot" data-block-type="stone">
-      <img src="assets/textures/stone.png" alt="돌">
-      <span class="slot-number">3</span>
-    </div>
-    <div class="inventory-slot" data-block-type="brick">
-      <img src="assets/textures/brick.png" alt="벽돌">
-      <span class="slot-number">4</span>
+    <!-- 핫바: 인벤토리의 1~9번 칸. 칸 내용은 js/inventory.js 가 채운다 -->
+    <div id="inventory-bar"></div>
+  </div>
+
+  <!-- 인벤토리 창: I 키로 열고 닫는다. 칸을 클릭해 집고, 다른 칸을 클릭해 옮긴다 -->
+  <div id="inventory-window" class="is-hidden">
+    <div class="inventory-panel">
+      <h2>인벤토리</h2>
+      <!-- 칸들은 js/inventory.js 가 채운다 (맨 윗줄 9칸 = 핫바) -->
+      <div id="inventory-grid"></div>
+      <p class="help-text">칸을 클릭해 집고, 다른 칸을 클릭해 옮기기 · I: 닫고 계속하기 · ESC: 닫기</p>
     </div>
   </div>
 
@@ -65,7 +60,8 @@
   <script src="js/storage.js"></script>       <!-- 저장·불러오기 -->
   <script src="js/particles.js"></script>     <!-- 파괴 파편 -->
   <script src="js/zombies.js"></script>       <!-- 좀비 -->
-  <script src="js/ui.js"></script>            <!-- 인벤토리·체력바·게임 오버 -->
+  <script src="js/inventory.js"></script>     <!-- 인벤토리·핫바 -->
+  <script src="js/ui.js"></script>            <!-- 체력바·게임 오버 -->
   <script src="js/main.js"></script>          <!-- 갱신·게임 루프 (반드시 맨 마지막) -->
 </body>
 </html>

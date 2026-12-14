@@ -66,7 +66,8 @@ function getTargetBlock() {
  * @param {MouseEvent} event
  */
 function handleMouseDown(event) {
-  if (!state.isPlaying || state.isGameOver) return;
+  // 인벤토리 창이 열려 있을 때의 클릭은 창의 칸을 고르는 것이므로 블록을 건드리지 않는다
+  if (!state.isPlaying || state.isGameOver || state.isInventoryOpen) return;
   const target = getTargetBlock();
   if (target === null) return; // 닿는 블록이 없으면 아무것도 안 함
 
@@ -77,11 +78,19 @@ function handleMouseDown(event) {
     const brokenBlockType = getBlock(...target.block);
     setBlock(...target.block, null);
     spawnBreakParticles(target.block, brokenBlockType);
+    // 부순 블록은 인벤토리에 들어온다 (가득 차 있으면 못 줍고 사라진다)
+    if (!addBlockToInventory(brokenBlockType)) {
+      console.warn('인벤토리가 가득 차서 블록을 줍지 못했습니다.');
+    }
   } else if (event.button === RIGHT_BUTTON) {
+    // 고른 핫바 칸이 비어 있으면 놓을 블록이 없다 (가진 블록만 놓을 수 있음)
+    const blockType = getSelectedBlockType();
+    if (blockType === null) return;
     // 플레이어 몸이 있는 자리에 블록을 놓으면 블록 속에 갇히므로 막는다
     if (isBlockTouchingBody(target.outside, state.player)) return;
-    // 인벤토리에서 고른 종류의 블록을 놓는다
-    setBlock(...target.outside, state.selectedBlockType);
+    // 블록을 놓고 인벤토리에서 1개 뺀다
+    setBlock(...target.outside, blockType);
+    useSelectedBlock();
   }
 }
 
