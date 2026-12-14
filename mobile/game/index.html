@@ -31,7 +31,7 @@
     <p>화면을 클릭하면 다시 시작합니다</p>
   </div>
 
-  <!-- 인벤토리:숫자키 1~4 로 놓을 블록을 고른다. data-block-type 은 main.js 의 블록 종류 키와 같아야 한다 -->
+  <!-- 인벤토리:숫자키 1~4 로 놓을 블록을 고른다. data-block-type 은 js/config.js 의 블록 종류 키와 같아야 한다 -->
   <div id="inventory-bar">
     <div class="inventory-slot is-selected" data-block-type="grass">
       <img src="assets/textures/grass-top.png" alt="잔디">
@@ -51,10 +51,21 @@
     </div>
   </div>
 
-  <!-- NOTE: Three.js 가 main.js 보다 반드시 위에 있어야 한다 (아니면 THREE is not defined 오류) -->
+  <!-- NOTE: Three.js 가 게임 js 파일들보다 반드시 위에 있어야 한다 (아니면 THREE is not defined 오류) -->
   <!-- 버전을 0.149.0 으로 고정한다 (@latest 를 쓰면 어느 날 갑자기 동작이 바뀔 수 있음) -->
   <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
-  <!-- 게임 로직 -->
-  <script src="main.js"></script>
+  <!-- 게임 로직: 여러 파일이 서로의 변수·함수를 같이 쓴다 -->
+  <!-- NOTE: 순서가 중요하다. 아래 파일은 위 파일에서 만든 것을 쓰므로 순서를 바꾸면 "is not defined" 오류가 난다 -->
+  <script src="js/config.js"></script>        <!-- 설정값·블록 종류 -->
+  <script src="js/scene.js"></script>         <!-- 장면·카메라·빛 -->
+  <script src="js/noise.js"></script>         <!-- 노이즈 함수 -->
+  <script src="js/world.js"></script>         <!-- 지형·청크 -->
+  <script src="js/player.js"></script>        <!-- 플레이어·물리·입력 -->
+  <script src="js/block-editing.js"></script> <!-- 블록 설치·파괴 -->
+  <script src="js/storage.js"></script>       <!-- 저장·불러오기 -->
+  <script src="js/particles.js"></script>     <!-- 파괴 파편 -->
+  <script src="js/zombies.js"></script>       <!-- 좀비 -->
+  <script src="js/ui.js"></script>            <!-- 인벤토리·체력바·게임 오버 -->
+  <script src="js/main.js"></script>          <!-- 갱신·게임 루프 (반드시 맨 마지막) -->
 </body>
 </html>

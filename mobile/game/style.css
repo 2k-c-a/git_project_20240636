@@ -95,13 +95,16 @@ canvas {
   border-color: red;
 }
 
-/* 체력바 바깥 틀: 왼쪽 위에 고정 */
+/* 체력바 바깥 틀: 화면 아래 가운데, 인벤토리 바로 위에 고정 */
 #health-bar {
   position: fixed;
-  top: 16px;
-  left: 16px;
-  width: 200px;
-  height: 18px;
+  /* 인벤토리 아래 여백(16) + 인벤토리 높이(약 66) + 사이 간격(8) */
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);    /* 자기 너비의 절반만큼 왼쪽으로 → 가운데 정렬 */
+  box-sizing: border-box;          /* 테두리까지 포함한 너비가 width 가 되게 */
+  width: 246px;                    /* 인벤토리 막대와 같은 너비 */
+  height: 14px;
   background: rgba(0, 0, 0, 0.5);  /* 잃은 체력 부분은 어두운 색으로 보인다 */
   border: 2px solid white;
   border-radius: 4px;
