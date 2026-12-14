@@ -20,7 +20,18 @@
   <!-- 조준점: 화면 정가운데에 표시되어 어떤 블록을 가리키는지 알려 준다 -->
   <div id="crosshair">+</div>
 
-  <!-- 인벤토리: 숫자키 1~4 로 놓을 블록을 고른다. data-block-type 은 main.js 의 블록 종류 키와 같아야 한다 -->
+  <!-- 체력바: 바깥 틀(health-bar) 안의 빨간 막대(health-bar-fill) 너비로 남은 체력을 보여 준다 -->
+  <div id="health-bar">
+    <div id="health-bar-fill"></div>
+  </div>
+
+  <!-- 게임 오버 안내: 체력이 0이 되면 보인다 (처음에는 is-hidden 으로 숨김) -->
+  <div id="game-over-screen" class="is-hidden">
+    <h1>GAME OVER</h1>
+    <p>화면을 클릭하면 다시 시작합니다</p>
+  </div>
+
+  <!-- 인벤토리:숫자키 1~4 로 놓을 블록을 고른다. data-block-type 은 main.js 의 블록 종류 키와 같아야 한다 -->
   <div id="inventory-bar">
     <div class="inventory-slot is-selected" data-block-type="grass">
       <img src="assets/textures/grass-top.png" alt="잔디">

@@ -26,6 +26,10 @@ const CONFIG = {
   ZOMBIE_SPAWN_MAX_DISTANCE: 20,
   ZOMBIE_DESPAWN_DISTANCE: 48,   // 이보다 멀어진 좀비는 플레이어 근처로 다시 보낸다
   ZOMBIE_STOP_DISTANCE: 0.5,     // 이만큼 가까우면 멈춘다 (플레이어 위치에서 떨리지 않게)
+  ZOMBIE_HIT_DISTANCE: 0.8,      // 좀비와 플레이어의 가로 거리가 이보다 가까우면 닿은 것 (몸 너비 0.6 + 여유)
+  ZOMBIE_DAMAGE: 10,             // 좀비에 한 번 닿을 때 줄어드는 체력
+  INVINCIBLE_SECONDS: 1,         // 피해를 입은 뒤 무적 시간 (없으면 체력이 순식간에 0이 된다)
+  PLAYER_MAX_HEALTH: 100,
   REACH_DISTANCE: 5,        // 블록을 조준·설치할 수 있는 최대 거리 (블록 단위)
   PLAYER_SPEED: 5,          // 초당 이동 블록 수
   PLAYER_WIDTH: 0.6,        // 플레이어 몸 가로·세로 (1보다 작아야 한 칸 통로를 지나갈 수 있다)
@@ -515,6 +519,9 @@ const state = {
   player: createBody(SPAWN_POSITION, CONFIG.PLAYER_WIDTH, CONFIG.PLAYER_HEIGHT),
   pressedKeys: new Set(),                   // 지금 눌려 있는 키 목록
   selectedBlockType: 'grass',               // 우클릭으로 놓을 블록 종류 (인벤토리에서 고름)
+  health: CONFIG.PLAYER_MAX_HEALTH,         // 남은 체력
+  invincibleSeconds: 0,                     // 남은 무적 시간(초). 0보다 크면 피해를 받지 않는다
+  isGameOver: false,                        // 체력이 0이 되어 게임이 끝났는가
 };
 
 // ===== 9. 중력과 충돌 =====
@@ -599,15 +606,19 @@ function updateBody(body, dt) {
 // HTML 에서 시작 안내 화면을 찾는다 (id 철자가 index.html 과 같아야 함)
 const startScreen = document.getElementById('start-screen');
 
-// 안내 화면을 클릭하면 마우스를 화면에 잠근다 (포인터 잠금)
-startScreen.addEventListener('click', () => {
+/**
+ * 마우스를 화면에 잠근다(포인터 잠금). 잠기면 pointerlockchange 이벤트로 게임이 시작된다.
+ */
+function lockPointer() {
   // 잠그면 마우스 커서가 사라지고 움직인 양만 알려 준다 → 시야 회전에 사용
   const lockRequest = renderer.domElement.requestPointerLock();
   // 최신 브라우저는 약속(Promise)을 돌려준다. 실패(예: iframe 안)하면 오류를 숨기지 않고 알린다
   if (lockRequest) {
     lockRequest.catch((error) => console.warn('마우스 잠금에 실패했습니다:', error));
   }
-});
+}
+// 안내 화면을 클릭하면 게임 시작
+startScreen.addEventListener('click', lockPointer);
 
 /**
  * 마우스 잠금 상태가 바뀌면 게임 시작/일시정지를 전환한다.
@@ -615,8 +626,8 @@ startScreen.addEventListener('click', () => {
 function handlePointerLockChange() {
   // 지금 잠긴 대상이 우리 그림판이면 게임 중
   state.isPlaying = document.pointerLockElement === renderer.domElement;
-  // 게임 중이면 안내 화면을 숨기고, 아니면 다시 보여 준다
-  startScreen.classList.toggle('is-hidden', state.isPlaying);
+  // 게임 중이 아니면 안내 화면을 보여 준다 (단, 게임 오버 중에는 게임 오버 화면이 대신 보인다)
+  startScreen.classList.toggle('is-hidden', state.isPlaying || state.isGameOver);
 }
 document.addEventListener('pointerlockchange', handlePointerLockChange);
 
@@ -710,7 +721,7 @@ function getTargetBlock() {
  * @param {MouseEvent} event
  */
 function handleMouseDown(event) {
-  if (!state.isPlaying) return;
+  if (!state.isPlaying || state.isGameOver) return;
   const target = getTargetBlock();
   if (target === null) return; // 닿는 블록이 없으면 아무것도 안 함
 
@@ -1040,7 +1051,85 @@ function updateZombies(dt) {
   }
 }
 
-// ===== 16. 갱신 (update) =====
+// ===== 16. 체력과 게임 오버 =====
+// HTML 요소들 (id 철자가 index.html 과 같아야 함)
+const healthBarFill = document.getElementById('health-bar-fill');
+const gameOverScreen = document.getElementById('game-over-screen');
+
+/**
+ * 남은 체력에 맞게 빨간 막대 길이를 바꾼다.
+ */
+function updateHealthBar() {
+  const percent = (state.health / CONFIG.PLAYER_MAX_HEALTH) * 100;
+  healthBarFill.style.width = `${percent}%`;
+}
+
+/**
+ * 좀비에 닿았는지 검사하고, 닿았으면 체력을 깎는다.
+ * @param {number} dt - 흐른 시간(초)
+ */
+function checkZombieHits(dt) {
+  // 무적 시간이 남아 있으면 줄이기만 하고 피해는 받지 않는다
+  if (state.invincibleSeconds > 0) {
+    state.invincibleSeconds -= dt;
+    return;
+  }
+  const player = state.player;
+  for (const zombie of zombies) {
+    const zombiePosition = zombie.body.position;
+    const horizontalDistance = Math.hypot(
+      zombiePosition.x - player.position.x,
+      zombiePosition.z - player.position.z
+    );
+    // 높이 차이가 키보다 크면(블록 위·아래에 있으면) 닿지 않은 것으로 본다
+    const heightDifference = Math.abs(zombiePosition.y - player.position.y);
+    if (horizontalDistance < CONFIG.ZOMBIE_HIT_DISTANCE && heightDifference < CONFIG.PLAYER_HEIGHT) {
+      takeDamage(CONFIG.ZOMBIE_DAMAGE);
+      return; // 한 번에 여러 마리에게 맞아도 한 번만 피해
+    }
+  }
+}
+
+/**
+ * 체력을 깎고 무적 시간을 시작한다. 0이 되면 게임 오버.
+ * @param {number} amount - 깎을 체력
+ */
+function takeDamage(amount) {
+  state.health = Math.max(0, state.health - amount);
+  state.invincibleSeconds = CONFIG.INVINCIBLE_SECONDS;
+  updateHealthBar();
+  if (state.health === 0) showGameOver();
+}
+
+/**
+ * 게임 오버 화면을 띄우고 게임을 멈춘다.
+ */
+function showGameOver() {
+  state.isGameOver = true;
+  state.pressedKeys.clear(); // 누르고 있던 키가 재시작 후에도 눌린 것으로 남지 않게
+  gameOverScreen.classList.remove('is-hidden');
+  // 마우스 잠금을 풀어서 커서로 게임 오버 화면을 클릭할 수 있게 한다
+  document.exitPointerLock();
+}
+
+/**
+ * 체력·위치·좀비를 처음 상태로 돌리고 게임을 다시 시작한다. (설치한 블록은 그대로 둔다)
+ */
+function restartGame() {
+  state.health = CONFIG.PLAYER_MAX_HEALTH;
+  state.invincibleSeconds = 0;
+  state.isGameOver = false;
+  state.player.position.copy(SPAWN_POSITION);
+  state.player.velocity.set(0, 0, 0);
+  for (const zombie of zombies) placeZombieNearPlayer(zombie);
+  updateHealthBar();
+  gameOverScreen.classList.add('is-hidden');
+  lockPointer();
+}
+// 게임 오버 화면을 클릭하면 다시 시작
+gameOverScreen.addEventListener('click', restartGame);
+
+// ===== 17. 갱신 (update) =====
 /**
  * WASD 입력에 따라 이번 프레임에 움직일 가로 방향을 구한다.
  * @returns {THREE.Vector3} 길이 1(또는 0)인 이동 방향 (y 는 항상 0)
@@ -1072,8 +1161,8 @@ function getMoveDirection() {
  */
 function update(dt) {
   const player = state.player;
-  // 게임 중일 때만 움직인다
-  if (state.isPlaying) {
+  // 게임 중일 때만 움직인다 (게임 오버면 멈춤)
+  if (state.isPlaying && !state.isGameOver) {
     const direction = getMoveDirection();
     // 가로 속도는 키 입력으로 바로 정한다 (실제 이동은 updateBody 에서 속도 × 시간으로 계산)
     player.velocity.x = direction.x * CONFIG.PLAYER_SPEED;
@@ -1091,6 +1180,8 @@ function update(dt) {
     }
     // 좀비가 플레이어를 쫓아온다
     updateZombies(dt);
+    // 좀비에 닿았으면 체력이 준다
+    checkZombieHits(dt);
   }
 
   // 플레이어 주변 청크를 만들고 먼 청크를 정리한다
@@ -1107,7 +1198,7 @@ function update(dt) {
   camera.rotation.set(state.pitch, state.yaw, 0);
 }
 
-// ===== 17. 게임 루프 (입력 → 갱신 → 그리기) =====
+// ===== 18. 게임 루프 (입력 → 갱신 → 그리기) =====
 // 시계: 프레임 사이에 흐른 시간을 재는 도구
 const clock = new THREE.Clock();
 
