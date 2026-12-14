@@ -30,6 +30,7 @@ function checkZombieHits(dt) {
   }
   const player = state.player;
   for (const zombie of zombies) {
+    if (zombie.isDead) continue; // 쓰러진 좀비는 때리지 못한다
     const zombiePosition = zombie.body.position;
     const horizontalDistance = Math.hypot(
       zombiePosition.x - player.position.x,
@@ -92,7 +93,7 @@ function restartGame() {
   state.isGameOver = false;
   state.player.position.copy(SPAWN_POSITION);
   state.player.velocity.set(0, 0, 0);
-  for (const zombie of zombies) placeZombieNearPlayer(zombie);
+  for (const zombie of zombies) respawnZombie(zombie);
   updateHealthBar();
   gameOverScreen.classList.add('is-hidden');
   lockPointer();

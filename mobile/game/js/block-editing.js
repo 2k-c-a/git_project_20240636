@@ -58,24 +58,33 @@ function getTargetBlock() {
   ];
   // 조준한 면의 바깥쪽 칸 → 새 블록을 놓을 자리
   const outside = [block[0] + normal.x, block[1] + normal.y, block[2] + normal.z];
-  return { block, outside };
+  // distance: 카메라에서 닿은 점까지의 거리 (좀비와 어느 쪽이 더 가까운지 비교할 때 쓴다)
+  return { block, outside, distance: hits[0].distance };
 }
 
 /**
- * 마우스 버튼을 누르면 블록을 부수거나(좌클릭) 놓는다(우클릭).
+ * 마우스 버튼을 누르면 좀비를 때리거나 블록을 부수고(좌클릭), 블록을 놓는다(우클릭).
  * @param {MouseEvent} event
  */
 function handleMouseDown(event) {
   // 인벤토리 창이 열려 있을 때의 클릭은 창의 칸을 고르는 것이므로 블록을 건드리지 않는다
   if (!state.isPlaying || state.isGameOver || state.isInventoryOpen) return;
-  const target = getTargetBlock();
-  if (target === null) return; // 닿는 블록이 없으면 아무것도 안 함
+  const target = getTargetBlock(); // 닿는 블록이 없으면 null
 
   const LEFT_BUTTON = 0;
   const RIGHT_BUTTON = 2;
   if (event.button === LEFT_BUTTON) {
-    // 지우기 전에 종류를 알아 둔다 (파편 색을 정하기 위해)
+    // 좀비가 블록보다 가까이 조준되어 있으면 좀비를 때린다 (블록 뒤에 숨은 좀비는 못 때림)
+    const aimed = getAimedZombie();
+    if (aimed !== null && (target === null || aimed.distance < target.distance)) {
+      hitZombie(aimed.zombie);
+      return;
+    }
+    if (target === null) return; // 닿는 블록도 없으면 아무것도 안 함
+    // 지우기 전에 종류를 알아 둔다 (파편 색과 인벤토리에 넣을 종류)
     const brokenBlockType = getBlock(...target.block);
+    // 기반암처럼 깨지지 않는 블록은 부술 수 없다
+    if (BLOCK_TYPES[brokenBlockType].isUnbreakable) return;
     setBlock(...target.block, null);
     spawnBreakParticles(target.block, brokenBlockType);
     // 부순 블록은 인벤토리에 들어온다 (가득 차 있으면 못 줍고 사라진다)
@@ -83,6 +92,9 @@ function handleMouseDown(event) {
       console.warn('인벤토리가 가득 차서 블록을 줍지 못했습니다.');
     }
   } else if (event.button === RIGHT_BUTTON) {
+    if (target === null) return; // 블록을 붙일 곳이 없다
+    // 쌓을 수 있는 높이를 넘으면 놓지 않는다 (놓아도 보이지 않고 블록만 사라지므로)
+    if (target.outside[1] >= WORLD_HEIGHT_LIMIT) return;
     // 고른 핫바 칸이 비어 있으면 놓을 블록이 없다 (가진 블록만 놓을 수 있음)
     const blockType = getSelectedBlockType();
     if (blockType === null) return;

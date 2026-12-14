@@ -46,6 +46,16 @@ const CONFIG = {
   MAX_FALL_SPEED: 30,       // 아무리 오래 떨어져도 이보다 빨라지지 않는다 (초당 블록 수)
   PHYSICS_STEP_SECONDS: 0.01, // 물리 계산 한 걸음의 시간. 작을수록 정확하지만 계산이 많아진다
   FALL_LIMIT_Y: -20,        // 이보다 아래로 떨어지면 처음 위치로 되돌린다
+  MIN_TERRAIN_HEIGHT: 2,    // 가장 낮은 땅 높이. 2 이상이어야 기반암(y=0) 위에 흙·잔디가 한 칸 이상 덮인다
+  TREE_CHANCE: 0.02,        // 잔디 한 칸에 나무가 자랄 확률 (0.02 = 100칸 중 약 2그루)
+  TREE_TRUNK_MIN_HEIGHT: 4, // 나무 줄기 높이 (4 ~ 5칸 중 무작위)
+  TREE_LEAF_RADIUS: 2,      // 잎이 줄기에서 옆으로 퍼지는 칸 수
+  PLAYER_ATTACK_DAMAGE: 10, // 좀비를 한 번 때릴 때 깎는 체력
+  ZOMBIE_MAX_HEALTH: 30,    // 좀비 체력 (30 ÷ 10 = 3대 맞으면 죽음)
+  ZOMBIE_KNOCKBACK_SPEED: 6,     // 맞은 좀비가 뒤로 밀려나는 속도 (초당 블록 수)
+  ZOMBIE_KNOCKBACK_SECONDS: 0.25, // 밀려나는 시간(초). 이동안은 플레이어 쪽으로 걷지 않는다
+  ZOMBIE_HIT_FLASH_SECONDS: 0.2,  // 맞았을 때 빨갛게 번쩍이는 시간(초)
+  ZOMBIE_RESPAWN_SECONDS: 10,     // 죽은 좀비가 다시 나타나기까지의 시간(초) → 좀비 수가 유지된다
   STORAGE_KEY: 'voxelWorld:changedBlocks:v1', // localStorage 저장 이름 (형식을 바꾸면 v2 로 올린다)
   PARTICLE_COUNT: 12,       // 블록 하나를 부술 때 튀는 파편 수
   PARTICLE_SIZE: 0.15,      // 파편 한 변의 길이 (블록 단위)
@@ -66,6 +76,8 @@ const TEXTURES = {
   'stone': { fallbackColor: 0x8a8a8a },
   'brick': { fallbackColor: 0xb5452f },
   'snow': { fallbackColor: 0xf4f8fb },
+  'leaves': { fallbackColor: 0x2f7d32 },
+  'bedrock': { fallbackColor: 0x1e1e24 },
 };
 
 // 블록 종류마다 대표 색과, 윗면·옆면·아랫면에 붙일 텍스처 이름을 정한다 (키는 소문자 문자열)
@@ -76,4 +88,7 @@ const BLOCK_TYPES = {
   stone: { color: 0x8a8a8a, faces: { top: 'stone', side: 'stone', bottom: 'stone' } },
   brick: { color: 0xb5452f, faces: { top: 'brick', side: 'brick', bottom: 'brick' } },
   snow: { color: 0xf4f8fb, faces: { top: 'snow', side: 'snow', bottom: 'snow' } },
+  leaves: { color: 0x2f7d32, faces: { top: 'leaves', side: 'leaves', bottom: 'leaves' } },
+  // 기반암: 세상 맨 아래(y = 0) 바닥. isUnbreakable 이 true 인 블록은 부술 수 없다 (밑으로 뚫고 떨어지는 것을 막음)
+  bedrock: { color: 0x1e1e24, faces: { top: 'bedrock', side: 'bedrock', bottom: 'bedrock' }, isUnbreakable: true },
 };

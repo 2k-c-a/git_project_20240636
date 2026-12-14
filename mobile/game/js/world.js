@@ -26,8 +26,8 @@ function getTerrainHeight(x, z) {
   const bigHills = noise2D(x * CONFIG.TERRAIN_SCALE, z * CONFIG.TERRAIN_SCALE);
   const smallHills = noise2D(x * CONFIG.TERRAIN_SCALE * 3, z * CONFIG.TERRAIN_SCALE * 3) * 0.3;
   const rawHeight = CONFIG.BASE_TERRAIN_HEIGHT + (bigHills + smallHills) * CONFIG.TERRAIN_AMPLITUDE;
-  // 1 보다 낮거나 최대 높이보다 높지 않게 자른다
-  const height = Math.max(1, Math.min(CONFIG.MAX_TERRAIN_HEIGHT, Math.floor(rawHeight)));
+  // 최소 높이보다 낮거나 최대 높이보다 높지 않게 자른다
+  const height = Math.max(CONFIG.MIN_TERRAIN_HEIGHT, Math.min(CONFIG.MAX_TERRAIN_HEIGHT, Math.floor(rawHeight)));
 
   terrainHeightCache.set(key, height);
   return height;
@@ -54,6 +54,8 @@ function getBlock(x, y, z) {
   // 플레이어가 바꾼 칸이면 바뀐 값을 먼저 돌려준다
   const key = getBlockKey(x, y, z);
   if (changedBlocks.has(key)) return changedBlocks.get(key);
+  // 나무(줄기·잎) 자리면 나무 블록
+  if (treeBlocks.has(key)) return treeBlocks.get(key);
   // 땅 높이 이상은 공기(빈 칸)
   const terrainHeight = getTerrainHeight(x, z);
   if (y >= terrainHeight) return null;
@@ -67,6 +69,8 @@ function getBlock(x, y, z) {
  * @returns {string} 블록 종류
  */
 function getTerrainBlockType(y, terrainHeight) {
+  // 맨 아래 바닥은 깨지지 않는 기반암
+  if (y === 0) return 'bedrock';
   // 위에서부터 몇 번째 칸인가 (0 = 맨 위 표면)
   const depth = terrainHeight - 1 - y;
   if (depth === 0) {
@@ -77,7 +81,111 @@ function getTerrainBlockType(y, terrainHeight) {
   return depth <= CONFIG.DIRT_DEPTH ? 'dirt' : 'stone';
 }
 
-// ===== 2. 지형을 화면에 그리기 (메시 만들기) =====
+// ===== 2. 나무 =====
+// 나무 블록(줄기·잎) 위치. 키: "x,y,z", 값: 'wood' 또는 'leaves'
+const treeBlocks = new Map();
+// 청크별로 그 청크에서 자란 나무 블록 키 목록 (청크를 지울 때 함께 정리하기 위해). 키: "cx,cz"
+const treeBlockKeysByChunk = new Map();
+
+/**
+ * (x, z) 칸마다 정해진 0 이상 1 미만의 수를 돌려준다. (같은 칸·같은 씨앗값이면 항상 같은 값)
+ * NOTE: Math.random() 을 쓰면 청크를 다시 만들 때마다 나무 위치가 바뀌므로 좌표로 계산한다
+ */
+function getColumnRandom(x, z) {
+  // 큰 소수를 곱하고 비트를 섞어서 좌표를 "무작위처럼 보이는" 수로 바꾼다
+  let hash = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ CONFIG.WORLD_SEED;
+  hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
+  hash ^= hash >>> 16;
+  return (hash >>> 0) / 4294967296;
+}
+
+/**
+ * (x, z) 칸에 나무가 자라는지 정한다. 잔디(눈 아님) 위에만 TREE_CHANCE 확률로 자란다.
+ */
+function isTreeColumn(x, z) {
+  if (getColumnRandom(x, z) >= CONFIG.TREE_CHANCE) return false;
+  const surfaceY = getTerrainHeight(x, z) - 1;
+  return surfaceY < CONFIG.SNOW_HEIGHT;
+}
+
+/**
+ * 나무 블록 하나를 기록한다. 이미 줄기·땅·다른 블록이 있는 자리에는 잎을 넣지 않는다.
+ */
+function addTreeBlock(x, y, z, blockType, keys) {
+  if (y >= WORLD_HEIGHT_LIMIT) return;
+  const key = getBlockKey(x, y, z);
+  // 잎은 다른 나무의 블록이나 땅을 덮어쓰지 않는다 (줄기는 잎보다 우선)
+  if (blockType === 'leaves' && (treeBlocks.has(key) || y < getTerrainHeight(x, z))) return;
+  treeBlocks.set(key, blockType);
+  keys.push(key);
+}
+
+/**
+ * (x, z) 칸에 나무 한 그루를 만든다: 줄기(wood) 위에 잎(leaves) 덩어리.
+ * @param {string[]} keys - 만든 블록 키를 모아 둘 배열
+ */
+function addTree(x, z, keys) {
+  const groundY = getTerrainHeight(x, z);
+  // 줄기 높이도 좌표로 정한다 (4 또는 5칸)
+  const trunkHeight = CONFIG.TREE_TRUNK_MIN_HEIGHT + (getColumnRandom(x + 7919, z) < 0.5 ? 0 : 1);
+  const topY = groundY + trunkHeight - 1; // 줄기 맨 위 칸
+  // 1) 줄기
+  for (let y = groundY; y <= topY; y++) addTreeBlock(x, y, z, 'wood', keys);
+  // 2) 잎: 줄기 위쪽 두 층은 넓게(반지름 2), 그 위 두 층은 좁게(반지름 1)
+  const radius = CONFIG.TREE_LEAF_RADIUS;
+  for (let y = topY - 1; y <= topY + 1; y++) {
+    const layerRadius = y < topY ? radius : 1;
+    for (let dx = -layerRadius; dx <= layerRadius; dx++) {
+      for (let dz = -layerRadius; dz <= layerRadius; dz++) {
+        // 네 모서리를 비워 둥그스름하게
+        const isCorner = Math.abs(dx) === layerRadius && Math.abs(dz) === layerRadius;
+        if (isCorner && layerRadius > 1) continue;
+        addTreeBlock(x + dx, y, z + dz, 'leaves', keys);
+      }
+    }
+  }
+  // 맨 꼭대기 한 칸
+  addTreeBlock(x, topY + 2, z, 'leaves', keys);
+}
+
+/**
+ * 청크 하나 안에서 자라는 나무를 모두 만든다. 이미 만든 청크면 아무것도 안 한다.
+ */
+function generateTreesInChunk(chunkX, chunkZ) {
+  const chunkKey = getChunkKey(chunkX, chunkZ);
+  if (treeBlockKeysByChunk.has(chunkKey)) return;
+  const keys = [];
+  const size = CONFIG.CHUNK_SIZE;
+  for (let x = chunkX * size; x < (chunkX + 1) * size; x++) {
+    for (let z = chunkZ * size; z < (chunkZ + 1) * size; z++) {
+      if (isTreeColumn(x, z)) addTree(x, z, keys);
+    }
+  }
+  treeBlockKeysByChunk.set(chunkKey, keys);
+}
+
+/**
+ * 청크와 그 주변 8개 청크의 나무를 준비한다.
+ * NOTE: 옆 청크에서 자란 나무의 잎이 경계를 넘어 이 청크까지 뻗을 수 있으므로 주변까지 만들어야 한다
+ */
+function generateTreesAround(chunkX, chunkZ) {
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) generateTreesInChunk(chunkX + dx, chunkZ + dz);
+  }
+}
+
+/**
+ * 청크에서 자란 나무 기록을 지운다. (멀어진 청크의 메모리 정리)
+ */
+function forgetTreesInChunk(chunkX, chunkZ) {
+  const chunkKey = getChunkKey(chunkX, chunkZ);
+  const keys = treeBlockKeysByChunk.get(chunkKey);
+  if (keys === undefined) return;
+  for (const key of keys) treeBlocks.delete(key);
+  treeBlockKeysByChunk.delete(chunkKey);
+}
+
+// ===== 3. 지형을 화면에 그리기 (메시 만들기) =====
 // 블록 한 칸의 여섯 면. corners 는 바깥에서 봤을 때 반시계 방향(좌하 → 우하 → 우상 → 좌상)
 // NOTE: 꼭짓점 순서를 바꾸면 면이 뒤집혀 안 보이게 된다
 const BLOCK_FACES = [
@@ -219,7 +327,7 @@ function createMeshFromFaces(facesByMaterial) {
   return new THREE.Mesh(geometry, blockMaterials);
 }
 
-// ===== 3. 무한 지형 (청크) =====
+// ===== 4. 무한 지형 (청크) =====
 // 청크: 지형을 16×16 칸 기둥으로 잘라 놓은 조각. 플레이어 주변 조각만 만들어 두고, 멀어지면 지운다
 // 지금 화면에 있는 청크 메시들. 키: "cx,cz"
 // NOTE: 이 표로 이미 만든 청크를 기억해야 같은 청크를 두 번 만들지 않는다
@@ -245,6 +353,8 @@ function getChunkKey(chunkX, chunkZ) {
  */
 function buildChunk(chunkX, chunkZ) {
   removeChunk(chunkX, chunkZ); // 옛 메시가 있으면 먼저 정리
+  // 그리기 전에 이 청크와 주변의 나무 위치를 준비한다
+  generateTreesAround(chunkX, chunkZ);
   const size = CONFIG.CHUNK_SIZE;
   const mesh = buildTerrainMesh(chunkX * size, chunkZ * size, size);
   chunkMeshes.set(getChunkKey(chunkX, chunkZ), mesh);
@@ -297,6 +407,18 @@ function updateChunks(maxBuildCount) {
     const isFar = Math.abs(chunkX - playerChunkX) > distance + 1 || Math.abs(chunkZ - playerChunkZ) > distance + 1;
     if (isFar) {
       removeChunk(chunkX, chunkZ);
+      forgetTerrainHeights(chunkX, chunkZ);
+      forgetTreesInChunk(chunkX, chunkZ);
+    }
+  }
+
+  // 3) 화면 청크 바깥 한 줄은 나무 잎 때문에 나무만 미리 계산해 둔다. 이것도 멀어지면 정리한다
+  // NOTE: 이 정리가 없으면 화면에 그린 적 없는 청크의 나무·땅 높이 기록이 이동할수록 끝없이 쌓인다
+  for (const key of treeBlockKeysByChunk.keys()) {
+    const [chunkX, chunkZ] = key.split(',').map(Number);
+    const isFar = Math.abs(chunkX - playerChunkX) > distance + 2 || Math.abs(chunkZ - playerChunkZ) > distance + 2;
+    if (isFar) {
+      forgetTreesInChunk(chunkX, chunkZ);
       forgetTerrainHeights(chunkX, chunkZ);
     }
   }
