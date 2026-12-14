@@ -16,7 +16,14 @@ const CONFIG = {
   TERRAIN_AMPLITUDE: 10,    // 클수록 산은 높고 계곡은 깊어진다
   REACH_DISTANCE: 5,        // 블록을 조준·설치할 수 있는 최대 거리 (블록 단위)
   PLAYER_SPEED: 5,          // 초당 이동 블록 수
+  PLAYER_WIDTH: 0.6,        // 플레이어 몸 가로·세로 (1보다 작아야 한 칸 통로를 지나갈 수 있다)
+  PLAYER_HEIGHT: 1.8,       // 플레이어 키 (2보다 작아야 두 칸 높이 굴을 지나갈 수 있다)
   PLAYER_EYE_HEIGHT: 1.6,   // 발에서 눈까지 높이 (블록 단위)
+  GRAVITY: 20,              // 초당 아래로 빨라지는 정도
+  JUMP_POWER: 8,            // 점프 시작 속도. 블록 약 1.5칸 높이까지 뛴다 (2칸 벽은 못 넘음)
+  MAX_FALL_SPEED: 30,       // 아무리 오래 떨어져도 이보다 빨라지지 않는다 (초당 블록 수)
+  PHYSICS_STEP_SECONDS: 0.01, // 물리 계산 한 걸음의 시간. 작을수록 정확하지만 계산이 많아진다
+  FALL_LIMIT_Y: -20,        // 이보다 아래로 떨어지면 처음 위치로 되돌린다
   MOUSE_SENSITIVITY: 0.002, // 마우스 1픽셀 움직일 때 도는 각도(라디안)
   MAX_FRAME_SECONDS: 0.05,  // 한 프레임 간격의 최댓값 (탭 전환 후 순간이동 방지)
 };
@@ -298,17 +305,114 @@ let terrainMesh = buildTerrainMesh(-CONFIG.WORLD_SIZE / 2, -CONFIG.WORLD_SIZE / 
 scene.add(terrainMesh);
 
 // ===== 7. 플레이어 상태 =====
+// 처음 나타나는 위치 (블록 한가운데, 가장 높은 산보다 위 → 떨어지면서 땅에 내려선다)
+const SPAWN_POSITION = new THREE.Vector3(0.5, CONFIG.MAX_TERRAIN_HEIGHT + 2, 0.5);
+
+/**
+ * 중력과 충돌을 받는 몸체(플레이어·좀비 공용)를 만든다.
+ * 몸체는 바닥이 정사각형인 세워진 상자로 생각한다.
+ * @param {THREE.Vector3} position - 발(상자 바닥 가운데) 위치
+ * @param {number} width - 상자 가로·세로 길이 (블록 단위)
+ * @param {number} height - 상자 높이 (블록 단위)
+ */
+function createBody(position, width, height) {
+  return {
+    position: position.clone(),      // 발 위치
+    velocity: new THREE.Vector3(),   // 초당 이동량 (x, y, z)
+    width,
+    height,
+    isOnGround: false,               // 바닥에 서 있는가 (점프 가능 여부)
+  };
+}
+
 // 게임에서 바뀌는 값들은 state 한곳에 모은다
 const state = {
   isPlaying: false,                         // 게임 진행 중인가 (마우스가 잠겼는가)
   yaw: 0,                                   // 좌우로 돈 각도(라디안)
   pitch: 0,                                 // 위아래로 든 각도(라디안)
-  // 플레이어 발 위치 (처음에는 지형 전체가 내려다보이도록 높은 곳에서 시작)
-  playerPosition: new THREE.Vector3(0, CONFIG.MAX_TERRAIN_HEIGHT + 2, 0),
+  player: createBody(SPAWN_POSITION, CONFIG.PLAYER_WIDTH, CONFIG.PLAYER_HEIGHT),
   pressedKeys: new Set(),                   // 지금 눌려 있는 키 목록
 };
 
-// ===== 8. 입력 처리 =====
+// ===== 8. 중력과 충돌 =====
+// 경계에 딱 붙어 있을 때 옆 칸과 겹친다고 잘못 판단하지 않도록 빼 주는 아주 작은 값
+const COLLISION_EPSILON = 0.001;
+
+/**
+ * 몸체가 블록과 겹쳐 있는지 검사한다.
+ * @param {object} body - createBody 로 만든 몸체
+ * @returns {boolean} 하나라도 겹치면 true
+ */
+function isBodyColliding(body) {
+  const halfWidth = body.width / 2;
+  // 몸체가 걸쳐 있는 블록 칸의 범위 (가장 작은 칸 ~ 가장 큰 칸)
+  const minX = Math.floor(body.position.x - halfWidth);
+  const maxX = Math.floor(body.position.x + halfWidth - COLLISION_EPSILON);
+  const minY = Math.floor(body.position.y);
+  const maxY = Math.floor(body.position.y + body.height - COLLISION_EPSILON);
+  const minZ = Math.floor(body.position.z - halfWidth);
+  const maxZ = Math.floor(body.position.z + halfWidth - COLLISION_EPSILON);
+  // 범위 안의 칸을 모두 확인해서 블록이 하나라도 있으면 충돌
+  for (let x = minX; x <= maxX; x++) {
+    for (let y = minY; y <= maxY; y++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        if (getBlock(x, y, z) !== null) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * 몸체를 한 축(x, y, z 중 하나)으로만 움직이고, 블록에 부딪히면 되돌린다.
+ * NOTE: 세 축을 따로 움직여야 벽에 비스듬히 부딪혀도 벽을 따라 미끄러질 수 있다.
+ * @param {object} body - 몸체
+ * @param {'x'|'y'|'z'} axis - 움직일 축
+ * @param {number} distance - 움직일 거리
+ */
+function moveBodyOnAxis(body, axis, distance) {
+  const oldValue = body.position[axis];
+  body.position[axis] += distance;
+  if (!isBodyColliding(body)) return; // 안 부딪혔으면 끝
+
+  if (axis === 'y') {
+    if (distance < 0) {
+      // 떨어지다 부딪힘 → 발을 블록 윗면에 딱 맞추고 "땅에 섰다"로 표시
+      body.position.y = Math.floor(body.position.y) + 1;
+      body.isOnGround = true;
+    } else {
+      // 올라가다 머리를 부딪힘 → 머리를 블록 아랫면에 맞춘다
+      body.position.y = Math.floor(body.position.y + body.height) - body.height;
+    }
+    body.velocity.y = 0;
+  }
+  // 맞춘 위치도 겹치거나, 옆으로 부딪힌 경우에는 원래 자리로 되돌린다
+  if (axis !== 'y' || isBodyColliding(body)) {
+    body.position[axis] = oldValue;
+  }
+}
+
+/**
+ * 중력을 적용하고 몸체를 속도만큼 움직인다.
+ * @param {object} body - 몸체
+ * @param {number} dt - 흐른 시간(초)
+ */
+function updateBody(body, dt) {
+  // NOTE: 한 번에 너무 멀리 움직이면 얇은 바닥을 뚫고 지나가므로 작은 걸음 여러 번으로 나눈다
+  const stepCount = Math.ceil(dt / CONFIG.PHYSICS_STEP_SECONDS);
+  const stepDt = dt / stepCount;
+  for (let i = 0; i < stepCount; i++) {
+    // 중력: 매 순간 아래쪽 속도가 커진다 (단, 최대 낙하 속도까지만)
+    body.velocity.y = Math.max(body.velocity.y - CONFIG.GRAVITY * stepDt, -CONFIG.MAX_FALL_SPEED);
+    // 이번 걸음에서 다시 땅에 닿는지 확인하기 위해 일단 false 로 둔다
+    body.isOnGround = false;
+    moveBodyOnAxis(body, 'x', body.velocity.x * stepDt);
+    moveBodyOnAxis(body, 'y', body.velocity.y * stepDt);
+    moveBodyOnAxis(body, 'z', body.velocity.z * stepDt);
+  }
+}
+
+// ===== 9. 입력 처리 =====
 // HTML 에서 시작 안내 화면을 찾는다 (id 철자가 index.html 과 같아야 함)
 const startScreen = document.getElementById('start-screen');
 
@@ -362,7 +466,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ===== 9. 블록 설치·파괴 =====
+// ===== 10. 블록 설치·파괴 =====
 // 광선(Raycaster): 카메라에서 화면 가운데로 보이지 않는 레이저를 쏴서 처음 닿는 물체를 찾는 도구
 const raycaster = new THREE.Raycaster();
 // 화면 정가운데 좌표 (Three.js 화면 좌표는 가운데가 (0, 0))
@@ -427,14 +531,32 @@ function handleMouseDown(event) {
   if (event.button === LEFT_BUTTON) {
     setBlock(...target.block, null);
   } else if (event.button === RIGHT_BUTTON) {
+    // 플레이어 몸이 있는 자리에 블록을 놓으면 블록 속에 갇히므로 막는다
+    if (isBlockTouchingBody(target.outside, state.player)) return;
     setBlock(...target.outside, 'grass');
   }
+}
+
+/**
+ * 블록 한 칸이 몸체(상자)와 겹치는지 검사한다.
+ * @param {number[]} blockPosition - [x, y, z] 블록 좌표
+ * @param {object} body - 몸체
+ * @returns {boolean}
+ */
+function isBlockTouchingBody(blockPosition, body) {
+  const [x, y, z] = blockPosition;
+  const halfWidth = body.width / 2;
+  // 두 상자가 x, y, z 세 방향 모두에서 겹쳐야 "겹친다"
+  const isOverlapX = x < body.position.x + halfWidth && x + 1 > body.position.x - halfWidth;
+  const isOverlapY = y < body.position.y + body.height && y + 1 > body.position.y;
+  const isOverlapZ = z < body.position.z + halfWidth && z + 1 > body.position.z - halfWidth;
+  return isOverlapX && isOverlapY && isOverlapZ;
 }
 document.addEventListener('mousedown', handleMouseDown);
 // 우클릭 때 브라우저 기본 메뉴(뒤로 가기, 검사 등)가 뜨지 않게 막는다
 document.addEventListener('contextmenu', (event) => event.preventDefault());
 
-// ===== 10. 갱신 (update) =====
+// ===== 11. 갱신 (update) =====
 /**
  * WASD 입력에 따라 이번 프레임에 움직일 가로 방향을 구한다.
  * @returns {THREE.Vector3} 길이 1(또는 0)인 이동 방향 (y 는 항상 0)
@@ -465,23 +587,36 @@ function getMoveDirection() {
  * @param {number} dt - 지난 프레임부터 흐른 시간(초)
  */
 function update(dt) {
+  const player = state.player;
   // 게임 중일 때만 움직인다
   if (state.isPlaying) {
     const direction = getMoveDirection();
-    // 거리 = 속도 × 시간 → 컴퓨터가 빠르든 느리든 같은 속도로 움직인다
-    state.playerPosition.addScaledVector(direction, CONFIG.PLAYER_SPEED * dt);
+    // 가로 속도는 키 입력으로 바로 정한다 (실제 이동은 updateBody 에서 속도 × 시간으로 계산)
+    player.velocity.x = direction.x * CONFIG.PLAYER_SPEED;
+    player.velocity.z = direction.z * CONFIG.PLAYER_SPEED;
+    // 점프: 바닥에 서 있을 때만 위로 튀어 오른다 (공중 점프 금지)
+    if (state.pressedKeys.has('Space') && player.isOnGround) {
+      player.velocity.y = CONFIG.JUMP_POWER;
+    }
+    // 중력·충돌을 적용해 실제로 움직인다
+    updateBody(player, dt);
+    // 혹시 세상 밖으로 떨어지면 처음 자리로 되돌린다
+    if (player.position.y < CONFIG.FALL_LIMIT_Y) {
+      player.position.copy(SPAWN_POSITION);
+      player.velocity.set(0, 0, 0);
+    }
   }
 
   // 카메라를 플레이어 눈높이에 두고, 바라보는 각도를 적용한다
   camera.position.set(
-    state.playerPosition.x,
-    state.playerPosition.y + CONFIG.PLAYER_EYE_HEIGHT,
-    state.playerPosition.z
+    player.position.x,
+    player.position.y + CONFIG.PLAYER_EYE_HEIGHT,
+    player.position.z
   );
   camera.rotation.set(state.pitch, state.yaw, 0);
 }
 
-// ===== 11. 게임 루프 (입력 → 갱신 → 그리기) =====
+// ===== 12. 게임 루프 (입력 → 갱신 → 그리기) =====
 // 시계: 프레임 사이에 흐른 시간을 재는 도구
 const clock = new THREE.Clock();
 
