@@ -142,6 +142,14 @@ canvas {
   transition: width 0.3s;
 }
 
+/* 물속 덮개: 화면 전체를 반투명한 파랑으로 */
+#underwater-overlay {
+  position: fixed;
+  inset: 0;                         /* 위·아래·왼쪽·오른쪽 0 = 화면 전체 */
+  background: rgba(30, 80, 170, 0.45);
+  pointer-events: none;             /* 클릭이 게임으로 가게 */
+}
+
 /* 알림 메시지: 화면 위쪽 가운데 */
 #message {
   position: fixed;

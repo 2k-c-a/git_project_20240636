@@ -45,10 +45,19 @@ function getTargetBlock() {
   raycaster.setFromCamera(SCREEN_CENTER, camera);
   raycaster.far = CONFIG.REACH_DISTANCE; // 이보다 먼 블록은 무시
   // 화면에 있는 모든 청크 메시를 대상으로 광선을 쏜다
-  const hits = raycaster.intersectObjects([...chunkMeshes.values()]);
+  // false: 자식(물 메시)은 검사하지 않는다 → 물은 조준이 통과해서 물속 블록도 부술 수 있다
+  const hits = raycaster.intersectObjects([...chunkMeshes.values()], false);
   if (hits.length === 0) return null;
 
   const hitPoint = hits[0].point;      // 광선이 닿은 점 (블록 표면 위)
+  // 꽃(X 자 그림)에 닿았으면: 닿은 점이 속한 칸이 그 꽃이고, 새 블록은 꽃 자리에 놓는다
+  const hitMaterial = blockMaterials[hits[0].face.materialIndex];
+  if (hitMaterial.userData.isCross) {
+    // 판 위의 점은 칸 경계에 걸칠 수 있으므로 광선 방향으로 아주 조금 더 들어간 점을 쓴다
+    const inside = hitPoint.clone().addScaledVector(raycaster.ray.direction, 0.01);
+    const block = [Math.floor(inside.x), Math.floor(inside.y), Math.floor(inside.z)];
+    return { block, outside: block, distance: hits[0].distance };
+  }
   const normal = hits[0].face.normal;  // 닿은 면이 바라보는 방향 (바깥쪽)
   // 표면에서 면 안쪽으로 반 칸 들어간 점 → 그 점이 속한 칸이 조준한 블록
   const block = [
@@ -104,6 +113,9 @@ function handleMouseDown(event) {
     // 고른 핫바 칸이 비어 있으면 놓을 블록이 없다 (가진 블록만 놓을 수 있음)
     const blockType = getSelectedType();
     if (blockType === null || BLOCK_TYPES[blockType] === undefined) return; // 블록이 아닌 아이템은 놓을 수 없다
+    // 꽃은 단단한 블록 위에만 심을 수 있다 (벽 옆이나 공중에 뜨지 않게)
+    const [placeX, placeY, placeZ] = target.outside;
+    if (BLOCK_TYPES[blockType].shape === 'cross' && !isSolidBlock(getBlock(placeX, placeY - 1, placeZ))) return;
     // 플레이어 몸이 있는 자리에 블록을 놓으면 블록 속에 갇히므로 막는다
     if (isBlockTouchingBody(target.outside, state.player)) return;
     // 블록을 놓고 인벤토리에서 1개 뺀다

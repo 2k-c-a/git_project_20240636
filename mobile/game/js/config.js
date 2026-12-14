@@ -7,9 +7,28 @@
 
 // ===== 1. 설정 (값은 여기서만 바꾼다) =====
 const CONFIG = {
-  SKY_COLOR: 0x3d5a80,      // 하늘색 (몬스터가 나오는 밤 분위기라 조금 어두운 파랑)
-  AMBIENT_LIGHT_INTENSITY: 0.45, // 전체를 은은하게 비추는 빛 세기 (낮을수록 어둡다)
-  SUN_LIGHT_INTENSITY: 0.6,  // 한 방향에서 비추는 빛 세기 (면마다 밝기 차이를 만든다)
+  DAY_SKY_COLOR: 0x8ec5f0,  // 한낮의 하늘색
+  NIGHT_SKY_COLOR: 0x0b1026, // 한밤의 하늘색
+  SUNSET_SKY_COLOR: 0xf08a4b, // 해 뜰 때·질 때 하늘에 섞이는 노을색
+  DAY_AMBIENT_LIGHT: 0.55,  // 낮의 전체 빛 세기
+  NIGHT_AMBIENT_LIGHT: 0.18, // 밤의 전체 빛 세기 (0이면 아무것도 안 보인다)
+  SUN_LIGHT_INTENSITY: 0.65, // 햇빛(한 방향 빛) 세기 (면마다 밝기 차이를 만든다)
+  MOON_LIGHT_INTENSITY: 0.12, // 달빛 세기
+  DAY_LENGTH_SECONDS: 360,  // 낮+밤 한 바퀴 시간(초). 360 → 낮 3분, 밤 3분
+  START_TIME_OF_DAY: 0.05,  // 처음 시작 시각 (0 = 해 뜸, 0.25 = 한낮, 0.5 = 해 짐, 0.75 = 한밤)
+  SUN_DISTANCE: 300,        // 해·달을 카메라에서 이만큼 떨어진 하늘에 그린다
+  STAR_COUNT: 400,          // 밤하늘 별 개수
+  WATER_LEVEL: 4,           // 물 높이. 땅이 이보다 낮은 곳은 물이 찬다 (y < WATER_LEVEL 인 빈 칸 = 물)
+  RIVER_SCALE: 0.008,       // 작을수록 강이 길고 완만하게 굽는다
+  RIVER_WIDTH: 0.05,        // 클수록 강이 넓어진다 (노이즈 값 기준)
+  BEACH_HEIGHT: 1,          // 물 높이보다 이만큼 높은 곳까지는 모래 (물가 모래밭)
+  CHERRY_BIOME_THRESHOLD: 0.35, // 벚꽃 지역 노이즈가 이 값보다 크면 그곳 나무는 벚꽃나무
+  FLOWER_CHANCE: 0.05,      // 잔디 한 칸 위에 꽃이 필 확률
+  SWIM_UP_SPEED: 3,         // 물속에서 스페이스를 누르면 떠오르는 속도
+  SWIM_SINK_SPEED: 1.5,     // 물속에서 가라앉는 최대 속도 (물은 천천히 가라앉는다)
+  SWIM_SPEED_FACTOR: 0.6,   // 물속 걷는 속도 비율
+  SUN_DAMAGE_PER_SECOND: 5, // 햇빛을 받는 몬스터가 1초마다 잃는 체력
+  SUN_DAMAGE_MIN_DAYLIGHT: 0.5, // 낮 밝기(0~1)가 이 값 이상일 때만 햇빛 피해를 준다
   WORLD_SEED: 20240636,     // 지형 모양을 정하는 씨앗값. 같은 값이면 항상 같은 지형이 나온다
   CHUNK_SIZE: 16,           // 한 청크의 가로/세로 블록 수
   RENDER_DISTANCE: 3,       // 청크 단위. 클수록 멀리 보이지만 느려짐
@@ -84,25 +103,50 @@ const CONFIG = {
 // 텍스처(그림) 목록. 그림 파일을 못 읽으면 fallbackColor 로 칠한다
 // 파일 위치: assets/textures/<이름>.png
 const TEXTURES = {
-  'grass-top': { fallbackColor: 0x5fa83a },
-  'dirt-side': { fallbackColor: 0x8b5a2b },
-  'wood': { fallbackColor: 0xa0703c },
+  'grass-top': { fallbackColor: 0x6aa84f },
+  'grass-side': { fallbackColor: 0x8a5a36 },
+  'dirt-side': { fallbackColor: 0x8a5a36 },
+  'wood': { fallbackColor: 0x6e4a2a },
+  'wood-top': { fallbackColor: 0xb48a55 },
   'stone': { fallbackColor: 0x8a8a8a },
   'brick': { fallbackColor: 0xb5452f },
   'snow': { fallbackColor: 0xf4f8fb },
   'leaves': { fallbackColor: 0x2f7d32 },
   'bedrock': { fallbackColor: 0x1e1e24 },
+  'sand': { fallbackColor: 0xdcce97 },
+  'water': { fallbackColor: 0x2f6fd0, isWater: true },      // 반투명하게 그린다
+  'cherry-log': { fallbackColor: 0x4a2b2e },
+  'cherry-log-top': { fallbackColor: 0xd49a8c },
+  'cherry-leaves': { fallbackColor: 0xf2a7c3 },
+  // 꽃 그림은 배경이 투명하다 (isCutout: 투명한 픽셀은 그리지 않음)
+  'flower-red': { fallbackColor: 0xd8343a, isCutout: true },
+  'flower-yellow': { fallbackColor: 0xf2c230, isCutout: true },
+  'flower-blue': { fallbackColor: 0x5b8def, isCutout: true },
 };
 
 // 블록 종류마다 대표 색과, 윗면·옆면·아랫면에 붙일 텍스처 이름을 정한다 (키는 소문자 문자열)
+// 선택 속성:
+//   isUnbreakable: 부술 수 없다
+//   isSolid: false 면 몸이 통과한다 (물·꽃). 없으면 단단한 블록
+//   shape: 'liquid' = 반투명 물, 'cross' = X 자로 엇갈린 두 장의 그림 (꽃)
+//   isLeaves: 나무 잎 (나무를 만들 때 땅·줄기를 덮어쓰지 않는다)
 const BLOCK_TYPES = {
-  grass: { color: 0x5fa83a, faces: { top: 'grass-top', side: 'dirt-side', bottom: 'dirt-side' } },
-  dirt: { color: 0x8b5a2b, faces: { top: 'dirt-side', side: 'dirt-side', bottom: 'dirt-side' } },
-  wood: { color: 0xa0703c, faces: { top: 'wood', side: 'wood', bottom: 'wood' } },
+  grass: { color: 0x6aa84f, faces: { top: 'grass-top', side: 'grass-side', bottom: 'dirt-side' } },
+  dirt: { color: 0x8a5a36, faces: { top: 'dirt-side', side: 'dirt-side', bottom: 'dirt-side' } },
+  wood: { color: 0x6e4a2a, faces: { top: 'wood-top', side: 'wood', bottom: 'wood-top' } },
   stone: { color: 0x8a8a8a, faces: { top: 'stone', side: 'stone', bottom: 'stone' } },
   brick: { color: 0xb5452f, faces: { top: 'brick', side: 'brick', bottom: 'brick' } },
   snow: { color: 0xf4f8fb, faces: { top: 'snow', side: 'snow', bottom: 'snow' } },
-  leaves: { color: 0x2f7d32, faces: { top: 'leaves', side: 'leaves', bottom: 'leaves' } },
+  leaves: { color: 0x3f8a34, faces: { top: 'leaves', side: 'leaves', bottom: 'leaves' }, isLeaves: true },
+  sand: { color: 0xdcce97, faces: { top: 'sand', side: 'sand', bottom: 'sand' } },
+  'cherry-log': { color: 0x4a2b2e, faces: { top: 'cherry-log-top', side: 'cherry-log', bottom: 'cherry-log-top' } },
+  'cherry-leaves': { color: 0xf2a7c3, faces: { top: 'cherry-leaves', side: 'cherry-leaves', bottom: 'cherry-leaves' }, isLeaves: true },
+  // 꽃: 몸이 통과하고, 부수면 인벤토리에 들어와서 다시 심을 수 있다
+  'flower-red': { color: 0xd8343a, faces: { top: 'flower-red', side: 'flower-red', bottom: 'flower-red' }, isSolid: false, shape: 'cross' },
+  'flower-yellow': { color: 0xf2c230, faces: { top: 'flower-yellow', side: 'flower-yellow', bottom: 'flower-yellow' }, isSolid: false, shape: 'cross' },
+  'flower-blue': { color: 0x5b8def, faces: { top: 'flower-blue', side: 'flower-blue', bottom: 'flower-blue' }, isSolid: false, shape: 'cross' },
+  // 물: 몸이 통과하고 헤엄칠 수 있다. 조준이 통과하므로 부수거나 주울 수 없다
+  water: { color: 0x2f6fd0, faces: { top: 'water', side: 'water', bottom: 'water' }, isSolid: false, shape: 'liquid' },
   // 기반암: 세상 맨 아래(y = 0) 바닥. isUnbreakable 이 true 인 블록은 부술 수 없다 (밑으로 뚫고 떨어지는 것을 막음)
   bedrock: { color: 0x1e1e24, faces: { top: 'bedrock', side: 'bedrock', bottom: 'bedrock' }, isUnbreakable: true },
 };

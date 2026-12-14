@@ -9,7 +9,7 @@
 // 장면(scene): 물체들을 올려 두는 무대
 const scene = new THREE.Scene();
 // 배경을 하늘색으로 칠한다
-scene.background = new THREE.Color(CONFIG.SKY_COLOR);
+scene.background = new THREE.Color(CONFIG.DAY_SKY_COLOR); // 낮·밤에 따라 daycycle.js 가 바꾼다
 
 // 카메라: 플레이어의 눈. (시야각 75도, 화면 비율, 가장 가까운/먼 거리)
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
@@ -25,9 +25,9 @@ document.body.appendChild(renderer.domElement);
 
 // ===== 2. 빛 =====
 // 은은한 전체 빛: 그림자 쪽도 너무 까맣지 않게 한다
-const ambientLight = new THREE.AmbientLight(0xffffff, CONFIG.AMBIENT_LIGHT_INTENSITY);
+const ambientLight = new THREE.AmbientLight(0xffffff, CONFIG.DAY_AMBIENT_LIGHT);
 scene.add(ambientLight);
-// 햇빛: 한 방향에서 비추어 면마다 밝기가 달라 입체감이 생긴다
+// 햇빛: 한 방향에서 비추어 면마다 밝기가 달라 입체감이 생긴다 (방향·세기는 daycycle.js 가 해 위치에 맞춰 바꾼다)
 const sunLight = new THREE.DirectionalLight(0xffffff, CONFIG.SUN_LIGHT_INTENSITY);
 sunLight.position.set(50, 100, 30);
 scene.add(sunLight);

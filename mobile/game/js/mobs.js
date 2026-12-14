@@ -1,9 +1,10 @@
 /**
  * js/mobs.js
  * 역할: 몹(몬스터·중립 동물) 공통 시스템. 생성·정리, 움직임(추격·배회), 공격·맞기·쓰러짐,
- *       경험치·아이템 얻기, 말과 친해지기, 동물이 몬스터 공격을 대신 맞기.
+ *       경험치·아이템 얻기, 말과 친해지기, 동물이 몬스터 공격을 대신 맞기,
+ *       몬스터는 밤에만 나타나고 햇빛을 받으면 불탄다.
  * 사용처: index.html 에서 <script src="js/mobs.js"> 로 불러온다.
- * 의존: config.js, scene.js, world.js, player.js, mob-models.js, particles.js (먼저 불러와야 함)
+ * 의존: config.js, scene.js, world.js, player.js, mob-models.js, particles.js, daycycle.js (먼저 불러와야 함)
  */
 
 // ===== 1. 몹 목록과 생성·정리 =====
@@ -43,6 +44,7 @@ function createMob(mobType) {
     health: info.maxHealth,
     knockbackSeconds: 0,                  // 뒤로 밀려나는 남은 시간(초)
     hitFlashSeconds: 0,                   // 빨갛게 번쩍이는 남은 시간(초)
+    sunSeconds: 0,                        // (몬스터) 햇빛을 받은 시간. 1초마다 피해를 입는다
     attackCooldownSeconds: 0,             // 다음 공격까지 남은 시간(초)
     wanderDirection: new THREE.Vector3(), // 동물이 어슬렁거리는 방향 (0 이면 가만히)
     wanderSeconds: 0,                     // 지금 방향으로 계속 걸을 남은 시간(초)
@@ -66,15 +68,29 @@ function removeMob(mob) {
 }
 
 /**
+ * 몹이 나타날 자리 (x, z) 를 플레이어 주변에서 고른다. 물 위는 피한다 (최대 10번 다시 고름).
+ * @returns {number[]} [x, z] 블록 좌표
+ */
+function pickSpawnColumn() {
+  const player = state.player;
+  const minDistance = CONFIG.MOB_SPAWN_MIN_DISTANCE;
+  let x = 0;
+  let z = 0;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const angle = Math.random() * Math.PI * 2;
+    const distance = minDistance + Math.random() * (CONFIG.MOB_SPAWN_MAX_DISTANCE - minDistance);
+    x = Math.floor(player.position.x + Math.cos(angle) * distance);
+    z = Math.floor(player.position.z + Math.sin(angle) * distance);
+    if (getTerrainHeight(x, z) >= CONFIG.WATER_LEVEL) break; // 땅이면 이 자리로
+  }
+  return [x, z];
+}
+
+/**
  * 몹을 플레이어 주변의 무작위 위치(땅 위)로 보낸다.
  */
 function placeMobNearPlayer(mob) {
-  const player = state.player;
-  const angle = Math.random() * Math.PI * 2;
-  const minDistance = CONFIG.MOB_SPAWN_MIN_DISTANCE;
-  const distance = minDistance + Math.random() * (CONFIG.MOB_SPAWN_MAX_DISTANCE - minDistance);
-  const x = Math.floor(player.position.x + Math.cos(angle) * distance);
-  const z = Math.floor(player.position.z + Math.sin(angle) * distance);
+  const [x, z] = pickSpawnColumn();
   // 아직 화면에 없는 청크일 수 있으므로 그 자리의 나무를 먼저 준비한다
   generateTreesAround(getChunkCoordinate(x), getChunkCoordinate(z));
   // 땅 위에 세우고, 나무나 쌓은 블록에 묻히면 빠져나올 때까지 한 칸씩 올린다
@@ -88,11 +104,26 @@ function placeMobNearPlayer(mob) {
 }
 
 /**
- * 처음 시작할 때 몬스터와 동물을 설정한 수만큼 만든다.
+ * 처음 시작할 때 동물을 설정한 수만큼 만든다. 몬스터는 밤이면 바로, 낮이면 밤이 된 뒤에 나타난다.
  */
 function initMobs() {
-  for (let i = 0; i < CONFIG.MONSTER_COUNT; i++) createMob(pickMobType('monster'));
+  if (isNight()) {
+    for (let i = 0; i < CONFIG.MONSTER_COUNT; i++) createMob(pickMobType('monster'));
+  }
   for (let i = 0; i < CONFIG.ANIMAL_COUNT; i++) createMob(pickMobType('animal'));
+}
+
+/**
+ * 밤에는 몬스터 수가 MONSTER_COUNT 가 되도록 몇 초 뒤에 나타날 몬스터를 예약한다.
+ * (밤이 되는 순간 한꺼번에 튀어나오지 않고 1~5초에 걸쳐 하나씩 나타난다)
+ */
+function updateMonsterPopulation() {
+  if (!isNight()) return;
+  const aliveCount = mobs.filter((mob) => mob.info.category === 'monster').length;
+  const waitingCount = pendingSpawns.filter((spawn) => spawn.category === 'monster').length;
+  for (let i = aliveCount + waitingCount; i < CONFIG.MONSTER_COUNT; i++) {
+    pendingSpawns.push({ category: 'monster', secondsLeft: 1 + Math.random() * 4 });
+  }
 }
 
 // ===== 2. 매 프레임 움직이기 =====
@@ -101,6 +132,7 @@ function initMobs() {
  * @param {number} dt - 흐른 시간(초)
  */
 function updateMobs(dt) {
+  updateMonsterPopulation();
   updatePendingSpawns(dt);
   // NOTE: 도중에 몹이 지워질 수 있으므로 목록을 복사([...mobs])해서 돈다
   for (const mob of [...mobs]) {
@@ -153,6 +185,8 @@ function moveMob(mob, moveDirection, speed, faceDirection, dt) {
     body.velocity.x = moveDirection.x * speed;
     body.velocity.z = moveDirection.z * speed;
   }
+  // 물에 빠지면 수면으로 떠오른다 (몸 가운데가 물속이면 위로)
+  if (isBodyInWater(body, 0.5)) body.velocity.y = Math.max(body.velocity.y, 2);
   const oldX = body.position.x;
   const oldZ = body.position.z;
   updateBody(body, dt);
@@ -175,6 +209,8 @@ function moveMob(mob, moveDirection, speed, faceDirection, dt) {
  * NOTE: 몬스터는 중립 동물을 노리지 않는다. 플레이어만 쫓는다
  */
 function updateMonster(mob, toPlayer, distance, dt) {
+  // 낮에 하늘이 뚫린 곳에 있으면 불탄다 (쓰러지면 더 할 일 없음)
+  if (updateSunBurn(mob, dt)) return;
   const towardPlayer = toPlayer.clone().normalize();
   let moveDirection = towardPlayer;
   let speed = distance > CONFIG.MOB_STOP_DISTANCE ? mob.info.speed : 0;
@@ -197,6 +233,46 @@ function updateMonster(mob, toPlayer, distance, dt) {
   } else {
     tryShootAtPlayer(mob, distance);
   }
+}
+
+/**
+ * 햇빛 피해: 낮 밝기가 충분하고 머리 위가 뚫려 있으면 1초마다 SUN_DAMAGE_PER_SECOND 씩 잃는다.
+ * (나무 그늘·동굴·지붕 아래에 있으면 타지 않는다)
+ * @returns {boolean} 불타서 쓰러졌으면 true
+ */
+function updateSunBurn(mob, dt) {
+  if (state.daylight < CONFIG.SUN_DAMAGE_MIN_DAYLIGHT || !isUnderOpenSky(mob)) {
+    mob.sunSeconds = 0;
+    return false;
+  }
+  mob.sunSeconds += dt;
+  if (mob.sunSeconds < 1) return false;
+  mob.sunSeconds -= 1;
+  // 주황 불꽃 파편
+  const center = mob.body.position.clone();
+  center.y += mob.info.height * 0.7;
+  spawnParticles(center, 0xff8a1f);
+  mob.health -= CONFIG.SUN_DAMAGE_PER_SECOND;
+  if (mob.health <= 0) {
+    killMob(mob, false); // 햇빛에 쓰러지면 경험치는 없다
+    return true;
+  }
+  mob.hitFlashSeconds = CONFIG.MOB_HIT_FLASH_SECONDS;
+  setMobFlash(mob.mesh, true);
+  return false;
+}
+
+/**
+ * 몹의 머리 위로 하늘까지 막힌 블록이 하나도 없는가?
+ */
+function isUnderOpenSky(mob) {
+  const x = Math.floor(mob.body.position.x);
+  const z = Math.floor(mob.body.position.z);
+  const headY = Math.floor(mob.body.position.y + mob.info.height);
+  for (let y = headY; y < WORLD_HEIGHT_LIMIT; y++) {
+    if (isOpaqueBlock(getBlock(x, y, z))) return false;
+  }
+  return true;
 }
 
 /**
@@ -264,7 +340,7 @@ function hasLineOfSight(from, to) {
   const stepCount = Math.ceil(delta.length() / 0.25);
   for (let i = 1; i < stepCount; i++) {
     const point = from.clone().addScaledVector(delta, i / stepCount);
-    if (getBlock(Math.floor(point.x), Math.floor(point.y), Math.floor(point.z)) !== null) return false;
+    if (isSolidBlock(getBlock(Math.floor(point.x), Math.floor(point.y), Math.floor(point.z)))) return false;
   }
   return true;
 }
@@ -438,6 +514,11 @@ function giveDropToPlayer(itemType) {
  */
 function updatePendingSpawns(dt) {
   for (let i = pendingSpawns.length - 1; i >= 0; i--) {
+    // 낮에는 몬스터 예약을 버린다 (밤이 되면 updateMonsterPopulation 이 다시 채운다)
+    if (pendingSpawns[i].category === 'monster' && !isNight()) {
+      pendingSpawns.splice(i, 1);
+      continue;
+    }
     pendingSpawns[i].secondsLeft -= dt;
     if (pendingSpawns[i].secondsLeft <= 0) {
       createMob(pickMobType(pendingSpawns[i].category));

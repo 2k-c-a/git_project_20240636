@@ -1,6 +1,6 @@
 /**
  * js/world.js
- * 역할: 지형 높이·블록 조회, 블록 메시 만들기, 청크(무한 지형) 관리.
+ * 역할: 지형 높이·블록 조회(물·강·꽃 포함), 나무, 블록 메시 만들기, 청크(무한 지형) 관리.
  * 사용처: index.html 에서 <script src="js/world.js"> 로 불러온다.
  * 의존: config.js, scene.js, noise.js (먼저 불러와야 함)
  */
@@ -27,10 +27,47 @@ function getTerrainHeight(x, z) {
   const smallHills = noise2D(x * CONFIG.TERRAIN_SCALE * 3, z * CONFIG.TERRAIN_SCALE * 3) * 0.3;
   const rawHeight = CONFIG.BASE_TERRAIN_HEIGHT + (bigHills + smallHills) * CONFIG.TERRAIN_AMPLITUDE;
   // 최소 높이보다 낮거나 최대 높이보다 높지 않게 자른다
-  const height = Math.max(CONFIG.MIN_TERRAIN_HEIGHT, Math.min(CONFIG.MAX_TERRAIN_HEIGHT, Math.floor(rawHeight)));
+  let height = Math.max(CONFIG.MIN_TERRAIN_HEIGHT, Math.min(CONFIG.MAX_TERRAIN_HEIGHT, Math.floor(rawHeight)));
+  // 강이 지나가는 곳은 땅을 파낸다 (물은 getBlock 에서 물 높이까지 채운다)
+  height = Math.min(height, getRiverCarveHeight(x, z));
 
   terrainHeightCache.set(key, height);
   return height;
+}
+
+/**
+ * 강이 이 칸의 땅을 얼마나 낮추는지 구한다.
+ * 강 노이즈 값이 0 근처인 곳을 따라 구불구불한 띠 모양의 강이 생긴다.
+ * @returns {number} 이 칸 땅 높이의 최댓값 (강과 상관없는 곳은 아주 큰 값)
+ */
+function getRiverCarveHeight(x, z) {
+  // 지형 노이즈와 겹치지 않도록 좌표를 멀리 옮겨서 같은 노이즈 함수를 다시 쓴다
+  const riverValue = Math.abs(noise2D(x * CONFIG.RIVER_SCALE + 1000, z * CONFIG.RIVER_SCALE - 1000));
+  const t = riverValue / CONFIG.RIVER_WIDTH; // 0 = 강 한가운데, 1 = 강가, 2 = 강둑 끝
+  if (t < 1) {
+    // 강 바닥: 가운데일수록 깊다 (물 높이보다 1~2칸 아래. 기반암 위에 흙·모래가 한 칸 이상 남게)
+    return Math.max(CONFIG.MIN_TERRAIN_HEIGHT, CONFIG.WATER_LEVEL - 1 - Math.round(1 - t));
+  }
+  if (t < 2) {
+    // 강둑: 강에서 멀어질수록 점점 원래 높이로 올라간다 (절벽이 생기지 않게)
+    return CONFIG.WATER_LEVEL + Math.floor((t - 1) * 8);
+  }
+  return Infinity;
+}
+
+/**
+ * 단단한 블록인가? (몸이 부딪히는 블록. 빈 칸·물·꽃은 false)
+ * @param {string|null} blockType
+ */
+function isSolidBlock(blockType) {
+  return blockType !== null && BLOCK_TYPES[blockType].isSolid !== false;
+}
+
+/**
+ * 뒤가 안 비치는 블록인가? (옆 블록의 면을 가리는가) - 지금은 단단한 블록과 같다
+ */
+function isOpaqueBlock(blockType) {
+  return isSolidBlock(blockType);
 }
 
 // 플레이어가 설치·파괴해서 원래 지형과 달라진 블록들. 키: "x,y,z", 값: 블록 종류 (부순 칸은 null)
@@ -56,10 +93,29 @@ function getBlock(x, y, z) {
   if (changedBlocks.has(key)) return changedBlocks.get(key);
   // 나무(줄기·잎) 자리면 나무 블록
   if (treeBlocks.has(key)) return treeBlocks.get(key);
-  // 땅 높이 이상은 공기(빈 칸)
   const terrainHeight = getTerrainHeight(x, z);
-  if (y >= terrainHeight) return null;
-  return getTerrainBlockType(y, terrainHeight);
+  if (y < terrainHeight) return getTerrainBlockType(y, terrainHeight);
+  // 땅 위 빈 칸: 물 높이보다 낮으면 물이 차 있다
+  if (y < CONFIG.WATER_LEVEL) return 'water';
+  // 잔디 바로 위 칸에는 가끔 꽃이 핀다
+  if (y === terrainHeight) return getFlowerType(x, y, z);
+  return null;
+}
+
+// 꽃 종류 목록 (칸마다 이 중 하나)
+const FLOWER_TYPES = ['flower-red', 'flower-yellow', 'flower-blue'];
+
+/**
+ * 땅 바로 위 칸 (x, y, z) 에 꽃이 피었는지 정한다. (좌표로 정하므로 항상 같은 자리에 핀다)
+ * @returns {string|null} 꽃 종류, 없으면 null
+ */
+function getFlowerType(x, y, z) {
+  const random = getColumnRandom(x + 4513, z - 2711); // 나무와 다른 난수를 쓰려고 좌표를 옮긴다
+  if (random >= CONFIG.FLOWER_CHANCE) return null;
+  // 바로 아래가 잔디일 때만 (플레이어가 잔디를 부수면 꽃도 사라진다)
+  if (getBlock(x, y - 1, z) !== 'grass') return null;
+  // 0 ~ FLOWER_CHANCE 범위의 난수를 꽃 종류 수로 나눠 종류를 고른다
+  return FLOWER_TYPES[Math.floor((random / CONFIG.FLOWER_CHANCE) * FLOWER_TYPES.length)];
 }
 
 /**
@@ -73,6 +129,8 @@ function getTerrainBlockType(y, terrainHeight) {
   if (y === 0) return 'bedrock';
   // 위에서부터 몇 번째 칸인가 (0 = 맨 위 표면)
   const depth = terrainHeight - 1 - y;
+  // 물가·물속 바닥은 모래 (위에서 3칸까지)
+  if (terrainHeight <= CONFIG.WATER_LEVEL + CONFIG.BEACH_HEIGHT && depth <= 2) return 'sand';
   if (depth === 0) {
     // 표면: 높은 산꼭대기는 눈, 나머지는 잔디
     return y >= CONFIG.SNOW_HEIGHT ? 'snow' : 'grass';
@@ -82,7 +140,7 @@ function getTerrainBlockType(y, terrainHeight) {
 }
 
 // ===== 2. 나무 =====
-// 나무 블록(줄기·잎) 위치. 키: "x,y,z", 값: 'wood' 또는 'leaves'
+// 나무 블록(줄기·잎) 위치. 키: "x,y,z", 값: 'wood'·'leaves' 또는 벚꽃나무의 'cherry-log'·'cherry-leaves'
 const treeBlocks = new Map();
 // 청크별로 그 청크에서 자란 나무 블록 키 목록 (청크를 지울 때 함께 정리하기 위해). 키: "cx,cz"
 const treeBlockKeysByChunk = new Map();
@@ -100,12 +158,19 @@ function getColumnRandom(x, z) {
 }
 
 /**
- * (x, z) 칸에 나무가 자라는지 정한다. 잔디(눈 아님) 위에만 TREE_CHANCE 확률로 자란다.
+ * (x, z) 칸에 나무가 자라는지 정한다. 잔디(눈·모래 아님) 위에만 TREE_CHANCE 확률로 자란다.
  */
 function isTreeColumn(x, z) {
   if (getColumnRandom(x, z) >= CONFIG.TREE_CHANCE) return false;
-  const surfaceY = getTerrainHeight(x, z) - 1;
-  return surfaceY < CONFIG.SNOW_HEIGHT;
+  const terrainHeight = getTerrainHeight(x, z);
+  return getTerrainBlockType(terrainHeight - 1, terrainHeight) === 'grass';
+}
+
+/**
+ * (x, z) 가 벚꽃 지역인가? 넓은 노이즈로 정해서 벚꽃나무가 한 지역에 모여 자란다.
+ */
+function isCherryBiome(x, z) {
+  return noise2D(x * 0.01 - 3000, z * 0.01 + 3000) > CONFIG.CHERRY_BIOME_THRESHOLD;
 }
 
 /**
@@ -115,7 +180,7 @@ function addTreeBlock(x, y, z, blockType, keys) {
   if (y >= WORLD_HEIGHT_LIMIT) return;
   const key = getBlockKey(x, y, z);
   // 잎은 다른 나무의 블록이나 땅을 덮어쓰지 않는다 (줄기는 잎보다 우선)
-  if (blockType === 'leaves' && (treeBlocks.has(key) || y < getTerrainHeight(x, z))) return;
+  if (BLOCK_TYPES[blockType].isLeaves && (treeBlocks.has(key) || y < getTerrainHeight(x, z))) return;
   treeBlocks.set(key, blockType);
   keys.push(key);
 }
@@ -125,6 +190,10 @@ function addTreeBlock(x, y, z, blockType, keys) {
  * @param {string[]} keys - 만든 블록 키를 모아 둘 배열
  */
 function addTree(x, z, keys) {
+  if (isCherryBiome(x, z)) {
+    addCherryTree(x, z, keys);
+    return;
+  }
   const groundY = getTerrainHeight(x, z);
   // 줄기 높이도 좌표로 정한다 (4 또는 5칸)
   const trunkHeight = CONFIG.TREE_TRUNK_MIN_HEIGHT + (getColumnRandom(x + 7919, z) < 0.5 ? 0 : 1);
@@ -149,6 +218,32 @@ function addTree(x, z, keys) {
 }
 
 /**
+ * 벚꽃나무 한 그루: 조금 더 높은 줄기 위에 넓고 납작한 분홍 잎 덩어리.
+ * @param {string[]} keys - 만든 블록 키를 모아 둘 배열
+ */
+function addCherryTree(x, z, keys) {
+  const groundY = getTerrainHeight(x, z);
+  const trunkHeight = 5 + (getColumnRandom(x + 7919, z) < 0.5 ? 0 : 1);
+  const topY = groundY + trunkHeight - 1;
+  for (let y = groundY; y <= topY; y++) addTreeBlock(x, y, z, 'cherry-log', keys);
+  // 잎: 아래층은 반지름 3(모서리 둥글게), 가운데 층은 반지름 2, 맨 위는 반지름 1
+  const layers = [[topY - 1, 3], [topY, 3], [topY + 1, 2]];
+  for (const [y, layerRadius] of layers) {
+    for (let dx = -layerRadius; dx <= layerRadius; dx++) {
+      for (let dz = -layerRadius; dz <= layerRadius; dz++) {
+        // 원 모양에 가깝게 바깥 모서리를 깎는다
+        if (dx * dx + dz * dz > layerRadius * layerRadius + 1) continue;
+        addTreeBlock(x + dx, y, z + dz, 'cherry-leaves', keys);
+      }
+    }
+  }
+  // 잎 아래로 늘어진 꽃송이 몇 개 (좌표로 정한 자리)
+  for (const [dx, dz] of [[2, 1], [-2, -1], [1, -2], [-1, 2]]) {
+    if (getColumnRandom(x + dx * 31, z + dz * 17) < 0.6) addTreeBlock(x + dx, topY - 2, z + dz, 'cherry-leaves', keys);
+  }
+}
+
+/**
  * 청크 하나 안에서 자라는 나무를 모두 만든다. 이미 만든 청크면 아무것도 안 한다.
  */
 function generateTreesInChunk(chunkX, chunkZ) {
@@ -167,6 +262,7 @@ function generateTreesInChunk(chunkX, chunkZ) {
 /**
  * 청크와 그 주변 8개 청크의 나무를 준비한다.
  * NOTE: 옆 청크에서 자란 나무의 잎이 경계를 넘어 이 청크까지 뻗을 수 있으므로 주변까지 만들어야 한다
+ *       (벚꽃나무 잎은 반지름 3 이라 청크 크기 16 보다 작으므로 주변 한 줄이면 충분하다)
  */
 function generateTreesAround(chunkX, chunkZ) {
   for (let dx = -1; dx <= 1; dx++) {
@@ -215,7 +311,21 @@ const textureLoader = new THREE.TextureLoader();
  * @returns {THREE.MeshLambertMaterial}
  */
 function createTextureMaterial(textureName) {
-  const material = new THREE.MeshLambertMaterial({ color: TEXTURES[textureName].fallbackColor });
+  const textureInfo = TEXTURES[textureName];
+  const material = new THREE.MeshLambertMaterial({ color: textureInfo.fallbackColor });
+  if (textureInfo.isWater) {
+    // 물: 반투명. depthWrite 를 끄면 물 뒤(물속 바닥)가 물에 가려 사라지지 않는다
+    material.transparent = true;
+    material.opacity = 0.72;
+    material.depthWrite = false;
+    material.side = THREE.DoubleSide; // 물속에서 올려다봐도 수면이 보이게
+  }
+  if (textureInfo.isCutout) {
+    // 꽃: 그림의 투명한 픽셀(알파 0.5 미만)은 그리지 않는다. 얇은 판이라 앞뒤 모두 그린다
+    material.alphaTest = 0.5;
+    material.side = THREE.DoubleSide;
+    material.userData.isCross = true; // 조준할 때 X 자 그림인지 알아보기 위한 표시
+  }
   textureLoader.load(
     `assets/textures/${textureName}.png`,
     // 성공: 그림을 붙이고, 그림 색이 그대로 보이도록 재질 색을 흰색으로 바꾼다
@@ -267,20 +377,34 @@ function getFaceMaterialIndex(blockType, faceName) {
 function buildTerrainMesh(startX, startZ, size) {
   // 재질 번호별로 면 데이터를 따로 모은다 (나중에 재질별 그룹으로 나누기 위해)
   const facesByMaterial = blockMaterials.map(() => ({ positions: [], normals: [], uvs: [] }));
+  // 물 면은 반투명이라 따로 모아 별도 메시로 만든다
+  const waterFaces = { positions: [], normals: [], uvs: [] };
 
   for (let x = startX; x < startX + size; x++) {
     for (let z = startZ; z < startZ + size; z++) {
       for (let y = 0; y < WORLD_HEIGHT_LIMIT; y++) {
         const blockType = getBlock(x, y, z);
         if (blockType === null) continue; // 빈 칸은 그릴 것이 없다
+        const shape = BLOCK_TYPES[blockType].shape;
+        if (shape === 'cross') {
+          addCrossFaces(facesByMaterial[getFaceMaterialIndex(blockType, 'side')], x, y, z);
+          continue;
+        }
+        const isWater = shape === 'liquid';
+        // 물 윗면은 조금 낮춰서 물가 땅보다 살짝 아래에 수면이 보이게 한다 (위에도 물이면 그대로)
+        const topOffset = isWater && getBlock(x, y + 1, z) !== 'water' ? -0.1 : 0;
         for (const face of BLOCK_FACES) {
-          // 이 면 바로 바깥에 블록이 있으면 가려져서 안 보이므로 건너뛴다
           const [nx, ny, nz] = face.normal;
-          if (getBlock(x + nx, y + ny, z + nz) !== null) continue;
+          const neighbor = getBlock(x + nx, y + ny, z + nz);
+          // 이 면 바로 바깥이 막힌 블록이면 가려져서 안 보이므로 건너뛴다
+          // (물끼리 맞닿은 면도 그리지 않는다 → 물속에 벽이 보이지 않게)
+          if (isOpaqueBlock(neighbor)) continue;
+          if (isWater && neighbor === 'water') continue;
           // 보이는 면이면 꼭짓점 4개를 추가한다
-          const faceData = facesByMaterial[getFaceMaterialIndex(blockType, face.name)];
+          const faceData = isWater ? waterFaces : facesByMaterial[getFaceMaterialIndex(blockType, face.name)];
           face.corners.forEach((corner, cornerIndex) => {
-            faceData.positions.push(x + corner[0], y + corner[1], z + corner[2]);
+            const cornerY = corner[1] === 1 ? 1 + topOffset : 0;
+            faceData.positions.push(x + corner[0], y + cornerY, z + corner[2]);
             faceData.normals.push(nx, ny, nz);
             faceData.uvs.push(...FACE_UVS[cornerIndex]);
           });
@@ -288,15 +412,43 @@ function buildTerrainMesh(startX, startZ, size) {
       }
     }
   }
-  return createMeshFromFaces(facesByMaterial);
+  const mesh = createMeshFromFaces(facesByMaterial, blockMaterials);
+  // 물 메시는 지형 메시의 자식으로 붙인다 (청크를 지울 때 함께 정리된다)
+  if (waterFaces.positions.length > 0) {
+    const waterMaterial = blockMaterials[materialIndexByName.water];
+    const waterMesh = createMeshFromFaces([waterFaces], [waterMaterial]);
+    mesh.add(waterMesh);
+  }
+  return mesh;
+}
+
+// X 자로 엇갈린 두 장의 판 (꽃 그림용). 블록 안쪽 대각선 두 개
+const CROSS_QUADS = [
+  [[0.15, 0, 0.15], [0.85, 0, 0.85], [0.85, 1, 0.85], [0.15, 1, 0.15]],
+  [[0.85, 0, 0.15], [0.15, 0, 0.85], [0.15, 1, 0.85], [0.85, 1, 0.15]],
+];
+
+/**
+ * 꽃처럼 X 자 모양으로 그리는 블록의 면을 추가한다.
+ */
+function addCrossFaces(faceData, x, y, z) {
+  for (const quad of CROSS_QUADS) {
+    quad.forEach((corner, cornerIndex) => {
+      faceData.positions.push(x + corner[0], y + corner[1], z + corner[2]);
+      // 빛은 위에서 받은 것처럼 계산한다 (대각선 방향으로 하면 한쪽 면이 너무 어둡다)
+      faceData.normals.push(0, 1, 0);
+      faceData.uvs.push(...FACE_UVS[cornerIndex]);
+    });
+  }
 }
 
 /**
  * 재질별로 모은 면 데이터를 하나의 BufferGeometry 로 합쳐 메시를 만든다.
  * @param {Array<{positions:number[], normals:number[], uvs:number[]}>} facesByMaterial
+ * @param {THREE.Material[]} materials - facesByMaterial 과 같은 순서의 재질 목록
  * @returns {THREE.Mesh}
  */
-function createMeshFromFaces(facesByMaterial) {
+function createMeshFromFaces(facesByMaterial, materials) {
   const positions = [];
   const normals = [];
   const uvs = [];
@@ -324,7 +476,7 @@ function createMeshFromFaces(facesByMaterial) {
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
-  return new THREE.Mesh(geometry, blockMaterials);
+  return new THREE.Mesh(geometry, materials);
 }
 
 // ===== 4. 무한 지형 (청크) =====
@@ -371,6 +523,7 @@ function removeChunk(chunkX, chunkZ) {
   scene.remove(mesh);
   // 모양 데이터는 그래픽 메모리에서 직접 지워야 한다 (재질은 모든 청크가 같이 쓰므로 지우지 않는다)
   mesh.geometry.dispose();
+  for (const child of mesh.children) child.geometry.dispose(); // 물 메시
   chunkMeshes.delete(key);
 }
 
@@ -437,5 +590,6 @@ function forgetTerrainHeights(chunkX, chunkZ) {
 }
 
 // 하늘색 안개: 멀리 있는 청크가 갑자기 생기거나 사라지는 경계를 자연스럽게 가린다
+// (안개 색은 daycycle.js 가 하늘색에 맞춰 매 프레임 바꾼다)
 const fogEndDistance = CONFIG.RENDER_DISTANCE * CONFIG.CHUNK_SIZE;
-scene.fog = new THREE.Fog(CONFIG.SKY_COLOR, fogEndDistance * 0.5, fogEndDistance);
+scene.fog = new THREE.Fog(CONFIG.DAY_SKY_COLOR, fogEndDistance * 0.5, fogEndDistance);

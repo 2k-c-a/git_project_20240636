@@ -70,7 +70,14 @@ function update(dt) {
     player.position.z
   );
   camera.rotation.set(state.pitch, state.yaw, 0);
+  // 해·달·하늘색·빛을 시각에 맞게 바꾼다 (카메라 위치를 쓰므로 카메라를 옮긴 뒤에)
+  updateDayCycle(state.isPlaying && !state.isGameOver && !state.isInventoryOpen ? dt : 0);
+  // 눈이 물속이면 화면을 파랗게 덮는다
+  const eyeBlock = getBlock(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z));
+  underwaterOverlay.classList.toggle('is-hidden', eyeBlock !== 'water');
 }
+// 물속 화면 덮개 (id 철자가 index.html 과 같아야 함)
+const underwaterOverlay = document.getElementById('underwater-overlay');
 
 /**
  * 걸어 다닐 때 플레이어를 움직인다. (말을 타지 않았을 때)
@@ -79,11 +86,21 @@ function update(dt) {
  */
 function updatePlayerOnFoot(direction, dt) {
   const player = state.player;
+  // 허리(몸 높이의 40%)가 물에 잠겼으면 헤엄친다
+  const isSwimming = isBodyInWater(player, 0.4);
   // 가로 속도는 키 입력으로 바로 정한다 (실제 이동은 updateBody 에서 속도 × 시간으로 계산)
-  player.velocity.x = direction.x * CONFIG.PLAYER_SPEED;
-  player.velocity.z = direction.z * CONFIG.PLAYER_SPEED;
-  // 점프: 바닥에 서 있을 때만 위로 튀어 오른다 (공중 점프 금지)
-  if (state.pressedKeys.has('Space') && player.isOnGround) {
+  const speed = CONFIG.PLAYER_SPEED * (isSwimming ? CONFIG.SWIM_SPEED_FACTOR : 1);
+  player.velocity.x = direction.x * speed;
+  player.velocity.z = direction.z * speed;
+  if (isSwimming) {
+    // 물속: 스페이스를 누르면 떠오르고, 아니면 천천히 가라앉는다
+    if (state.pressedKeys.has('Space')) {
+      player.velocity.y = CONFIG.SWIM_UP_SPEED;
+    } else {
+      player.velocity.y = Math.max(player.velocity.y, -CONFIG.SWIM_SINK_SPEED);
+    }
+  } else if (state.pressedKeys.has('Space') && player.isOnGround) {
+    // 점프: 바닥에 서 있을 때만 위로 튀어 오른다 (공중 점프 금지)
     player.velocity.y = CONFIG.JUMP_POWER;
   }
   // 중력·충돌을 적용해 실제로 움직인다

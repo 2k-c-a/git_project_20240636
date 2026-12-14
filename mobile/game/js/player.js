@@ -62,11 +62,21 @@ function isBodyColliding(body) {
   for (let x = minX; x <= maxX; x++) {
     for (let y = minY; y <= maxY; y++) {
       for (let z = minZ; z <= maxZ; z++) {
-        if (getBlock(x, y, z) !== null) return true;
+        if (isSolidBlock(getBlock(x, y, z))) return true; // 물·꽃은 통과한다
       }
     }
   }
   return false;
+}
+
+/**
+ * 몸 높이의 ratio 지점(0 = 발, 1 = 머리 꼭대기)이 물속인가?
+ * @param {object} body - 몸체
+ * @param {number} ratio - 0 ~ 1
+ */
+function isBodyInWater(body, ratio) {
+  const checkY = body.position.y + body.height * ratio;
+  return getBlock(Math.floor(body.position.x), Math.floor(checkY), Math.floor(body.position.z)) === 'water';
 }
 
 /**

@@ -84,7 +84,7 @@ function updateArrows(dt) {
 function checkArrowHit(arrow) {
   const position = arrow.mesh.position;
   // 블록에 꽂히면 그냥 사라진다
-  if (getBlock(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)) !== null) {
+  if (isSolidBlock(getBlock(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z)))) {
     return true;
   }
   if (arrow.owner === 'monster') {
