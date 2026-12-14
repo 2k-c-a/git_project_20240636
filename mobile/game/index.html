@@ -14,11 +14,31 @@
   <div id="start-screen">
     <h1>Voxel World</h1>
     <p>화면을 클릭하면 시작합니다</p>
-    <p class="help-text">마우스: 시야 회전 · WASD: 이동 · 좌클릭: 부수기 · 우클릭: 놓기 · ESC: 일시정지</p>
+    <p class="help-text">마우스: 시야 회전 · WASD: 이동 · 좌클릭: 부수기 · 우클릭: 놓기 · 1~4: 블록 선택 · ESC: 일시정지</p>
   </div>
 
   <!-- 조준점: 화면 정가운데에 표시되어 어떤 블록을 가리키는지 알려 준다 -->
   <div id="crosshair">+</div>
+
+  <!-- 인벤토리: 숫자키 1~4 로 놓을 블록을 고른다. data-block-type 은 main.js 의 블록 종류 키와 같아야 한다 -->
+  <div id="inventory-bar">
+    <div class="inventory-slot is-selected" data-block-type="grass">
+      <img src="assets/textures/grass-top.png" alt="잔디">
+      <span class="slot-number">1</span>
+    </div>
+    <div class="inventory-slot" data-block-type="wood">
+      <img src="assets/textures/wood.png" alt="나무">
+      <span class="slot-number">2</span>
+    </div>
+    <div class="inventory-slot" data-block-type="stone">
+      <img src="assets/textures/stone.png" alt="돌">
+      <span class="slot-number">3</span>
+    </div>
+    <div class="inventory-slot" data-block-type="brick">
+      <img src="assets/textures/brick.png" alt="벽돌">
+      <span class="slot-number">4</span>
+    </div>
+  </div>
 
   <!-- NOTE: Three.js 가 main.js 보다 반드시 위에 있어야 한다 (아니면 THREE is not defined 오류) -->
   <!-- 버전을 0.149.0 으로 고정한다 (@latest 를 쓰면 어느 날 갑자기 동작이 바뀔 수 있음) -->

@@ -64,12 +64,18 @@ scene.add(sunLight);
 const TEXTURES = {
   'grass-top': { fallbackColor: 0x5fa83a },
   'dirt-side': { fallbackColor: 0x8b5a2b },
+  'wood': { fallbackColor: 0xa0703c },
+  'stone': { fallbackColor: 0x8a8a8a },
+  'brick': { fallbackColor: 0xb5452f },
 };
 
 // 블록 종류마다 대표 색과, 윗면·옆면·아랫면에 붙일 텍스처 이름을 정한다 (키는 소문자 문자열)
 const BLOCK_TYPES = {
   grass: { color: 0x5fa83a, faces: { top: 'grass-top', side: 'dirt-side', bottom: 'dirt-side' } },
   dirt: { color: 0x8b5a2b, faces: { top: 'dirt-side', side: 'dirt-side', bottom: 'dirt-side' } },
+  wood: { color: 0xa0703c, faces: { top: 'wood', side: 'wood', bottom: 'wood' } },
+  stone: { color: 0x8a8a8a, faces: { top: 'stone', side: 'stone', bottom: 'stone' } },
+  brick: { color: 0xb5452f, faces: { top: 'brick', side: 'brick', bottom: 'brick' } },
 };
 
 // ===== 5. 지형 생성 (심플렉스 노이즈) =====
@@ -472,6 +478,7 @@ const state = {
   pitch: 0,                                 // 위아래로 든 각도(라디안)
   player: createBody(SPAWN_POSITION, CONFIG.PLAYER_WIDTH, CONFIG.PLAYER_HEIGHT),
   pressedKeys: new Set(),                   // 지금 눌려 있는 키 목록
+  selectedBlockType: 'grass',               // 우클릭으로 놓을 블록 종류 (인벤토리에서 고름)
 };
 
 // ===== 9. 중력과 충돌 =====
@@ -676,7 +683,8 @@ function handleMouseDown(event) {
   } else if (event.button === RIGHT_BUTTON) {
     // 플레이어 몸이 있는 자리에 블록을 놓으면 블록 속에 갇히므로 막는다
     if (isBlockTouchingBody(target.outside, state.player)) return;
-    setBlock(...target.outside, 'grass');
+    // 인벤토리에서 고른 종류의 블록을 놓는다
+    setBlock(...target.outside, state.selectedBlockType);
   }
 }
 
@@ -699,7 +707,46 @@ document.addEventListener('mousedown', handleMouseDown);
 // 우클릭 때 브라우저 기본 메뉴(뒤로 가기, 검사 등)가 뜨지 않게 막는다
 document.addEventListener('contextmenu', (event) => event.preventDefault());
 
-// ===== 12. 갱신 (update) =====
+// ===== 12. 인벤토리 =====
+// HTML 의 인벤토리 막대와 칸들 (id 'inventory-bar' ↔ 변수 inventoryBar)
+const inventoryBar = document.getElementById('inventory-bar');
+const inventorySlots = inventoryBar.querySelectorAll('.inventory-slot');
+
+/**
+ * 인벤토리의 index 번째 칸을 선택한다.
+ * @param {number} index - 0부터 시작하는 칸 번호
+ */
+function selectInventorySlot(index) {
+  const slot = inventorySlots[index];
+  if (slot === undefined) return; // 없는 칸이면 무시
+  // HTML 의 data-block-type 값이 블록 종류 키
+  const blockType = slot.dataset.blockType;
+  // HTML 과 main.js 의 이름이 어긋났을 때 조용히 넘어가지 않고 알려 준다
+  if (BLOCK_TYPES[blockType] === undefined) {
+    console.warn(`인벤토리 칸의 블록 종류 '${blockType}' 가 BLOCK_TYPES 에 없습니다.`);
+    return;
+  }
+  state.selectedBlockType = blockType;
+  // 선택된 칸에만 is-selected 클래스를 붙인다 (CSS 가 빨간 테두리를 그림)
+  inventorySlots.forEach((otherSlot, otherIndex) => {
+    otherSlot.classList.toggle('is-selected', otherIndex === index);
+  });
+}
+
+/**
+ * 숫자키(1, 2, 3 ...)를 누르면 해당 칸을 선택한다.
+ * @param {KeyboardEvent} event
+ */
+function handleInventoryKey(event) {
+  // event.code 예: 'Digit1' → 끝의 숫자만 떼어 낸다
+  if (!event.code.startsWith('Digit')) return;
+  const slotNumber = Number(event.code.slice('Digit'.length));
+  // 화면의 번호는 1부터, 배열 번호는 0부터 시작하므로 1을 뺀다
+  selectInventorySlot(slotNumber - 1);
+}
+document.addEventListener('keydown', handleInventoryKey);
+
+// ===== 13. 갱신 (update) =====
 /**
  * WASD 입력에 따라 이번 프레임에 움직일 가로 방향을 구한다.
  * @returns {THREE.Vector3} 길이 1(또는 0)인 이동 방향 (y 는 항상 0)
@@ -762,7 +809,7 @@ function update(dt) {
   camera.rotation.set(state.pitch, state.yaw, 0);
 }
 
-// ===== 13. 게임 루프 (입력 → 갱신 → 그리기) =====
+// ===== 14. 게임 루프 (입력 → 갱신 → 그리기) =====
 // 시계: 프레임 사이에 흐른 시간을 재는 도구
 const clock = new THREE.Clock();
 
