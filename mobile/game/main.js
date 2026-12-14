@@ -8,8 +8,12 @@
 // ===== 1. 설정 (값은 여기서만 바꾼다) =====
 const CONFIG = {
   SKY_COLOR: 0x87ceeb,      // 하늘색
-  GROUND_COLOR: 0x4caf50,   // 평지(잔디) 색
-  GROUND_SIZE: 100,         // 평지 한 변의 길이 (블록 단위)
+  WORLD_SEED: 20240636,     // 지형 모양을 정하는 씨앗값. 같은 값이면 항상 같은 지형이 나온다
+  WORLD_SIZE: 64,           // 지형 한 변의 블록 수
+  BASE_TERRAIN_HEIGHT: 8,   // 평균 땅 높이 (블록 수)
+  MAX_TERRAIN_HEIGHT: 24,   // 지형 최대 높이 (블록 수)
+  TERRAIN_SCALE: 0.03,      // 작을수록 산이 넓고 완만해진다
+  TERRAIN_AMPLITUDE: 10,    // 클수록 산은 높고 계곡은 깊어진다
   PLAYER_SPEED: 5,          // 초당 이동 블록 수
   PLAYER_EYE_HEIGHT: 1.6,   // 발에서 눈까지 높이 (블록 단위)
   MOUSE_SENSITIVITY: 0.002, // 마우스 1픽셀 움직일 때 도는 각도(라디안)
@@ -43,28 +47,253 @@ const sunLight = new THREE.DirectionalLight(0xffffff, 0.8);
 sunLight.position.set(50, 100, 30);
 scene.add(sunLight);
 
-// ===== 4. 평지 =====
-// 넓고 납작한 상자를 바닥으로 쓴다 (가로, 두께, 세로)
-const groundGeometry = new THREE.BoxGeometry(CONFIG.GROUND_SIZE, 1, CONFIG.GROUND_SIZE);
-// Lambert 재질: 빛을 받으면 밝고 어두움이 생기는 간단한 재질
-const groundMaterial = new THREE.MeshLambertMaterial({ color: CONFIG.GROUND_COLOR });
-// 모양 + 재질 = 화면에 보이는 물체(Mesh)
-const ground = new THREE.Mesh(groundGeometry, groundMaterial);
-// 윗면이 높이 0 에 오도록 두께의 절반만큼 내린다
-ground.position.y = -0.5;
-scene.add(ground);
+// ===== 4. 블록 종류 =====
+// 블록 종류마다 기본 색을 정해 둔다 (키는 소문자 문자열)
+const BLOCK_TYPES = {
+  grass: { color: 0x5fa83a },
+  dirt: { color: 0x8b5a2b },
+};
 
-// ===== 5. 플레이어 상태 =====
+// ===== 5. 지형 생성 (심플렉스 노이즈) =====
+/**
+ * 씨앗값으로 항상 같은 순서의 난수를 만드는 함수를 돌려준다. (mulberry32 방식)
+ * @param {number} seed - 씨앗값
+ * @returns {function(): number} 호출할 때마다 0 이상 1 미만의 수를 돌려주는 함수
+ */
+function createRandom(seed) {
+  let value = seed;
+  return function getNextRandom() {
+    // 비트 연산으로 값을 마구 섞는다 (원리는 몰라도 된다: "섞는 공식"이라고 생각하자)
+    value = (value + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(value ^ (value >>> 15), 1 | value);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * 2D 심플렉스 노이즈 함수를 만든다.
+ * 노이즈: 가까운 좌표끼리는 비슷한 값, 먼 좌표는 다른 값을 주는 "부드러운 난수".
+ * 이 값을 땅 높이로 쓰면 자연스러운 산과 계곡이 생긴다.
+ * (Stefan Gustavson 의 공개 알고리즘을 따라 직접 구현 — 외부 라이브러리 없음)
+ * @param {number} seed - 씨앗값
+ * @returns {function(number, number): number} (x, z) 를 넣으면 -1 ~ 1 값을 돌려주는 함수
+ */
+function createNoise2D(seed) {
+  const random = createRandom(seed);
+  // 0~255 를 씨앗값에 따라 섞은 표 (각 격자점의 기울기를 고르는 데 쓴다)
+  const shuffled = [];
+  for (let i = 0; i < 256; i++) shuffled.push(i);
+  for (let i = 255; i > 0; i--) {
+    const swapIndex = Math.floor(random() * (i + 1));
+    [shuffled[i], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[i]];
+  }
+  // 범위를 넘지 않게 두 번 이어 붙인다 (512칸)
+  const permutation = new Uint8Array(512);
+  for (let i = 0; i < 512; i++) permutation[i] = shuffled[i & 255];
+
+  // 격자점에서 고를 수 있는 기울기 방향 8가지
+  const GRADIENTS = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
+  // 정사각형 격자 ↔ 삼각형 격자 변환 상수
+  const SKEW = 0.5 * (Math.sqrt(3) - 1);
+  const UNSKEW = (3 - Math.sqrt(3)) / 6;
+
+  // 삼각형 꼭짓점 하나가 이 위치에 주는 영향
+  function getCornerValue(gradientIndex, x, y) {
+    let falloff = 0.5 - x * x - y * y; // 꼭짓점에서 멀수록 작아진다
+    if (falloff < 0) return 0;         // 너무 멀면 영향 없음
+    falloff *= falloff;
+    const gradient = GRADIENTS[gradientIndex % 8];
+    return falloff * falloff * (gradient[0] * x + gradient[1] * y);
+  }
+
+  return function noise2D(xInput, yInput) {
+    // 1) 이 점이 들어 있는 삼각형을 찾는다
+    const skewAmount = (xInput + yInput) * SKEW;
+    const cellX = Math.floor(xInput + skewAmount);
+    const cellY = Math.floor(yInput + skewAmount);
+    const unskewAmount = (cellX + cellY) * UNSKEW;
+    const x0 = xInput - (cellX - unskewAmount);
+    const y0 = yInput - (cellY - unskewAmount);
+    const stepX = x0 > y0 ? 1 : 0;
+    const stepY = x0 > y0 ? 0 : 1;
+    const x1 = x0 - stepX + UNSKEW;
+    const y1 = y0 - stepY + UNSKEW;
+    const x2 = x0 - 1 + 2 * UNSKEW;
+    const y2 = y0 - 1 + 2 * UNSKEW;
+    // 2) 세 꼭짓점의 영향을 더한다
+    const ix = cellX & 255;
+    const iy = cellY & 255;
+    const total =
+      getCornerValue(permutation[ix + permutation[iy]], x0, y0) +
+      getCornerValue(permutation[ix + stepX + permutation[iy + stepY]], x1, y1) +
+      getCornerValue(permutation[ix + 1 + permutation[iy + 1]], x2, y2);
+    // 3) 결과가 대략 -1 ~ 1 이 되도록 늘린다
+    return 70 * total;
+  };
+}
+
+// 이 게임에서 쓸 노이즈 함수 (씨앗값이 같으면 매번 같은 지형)
+const noise2D = createNoise2D(CONFIG.WORLD_SEED);
+// 이미 계산한 땅 높이를 기억해 두는 곳. 키: "x,z"
+const terrainHeightCache = new Map();
+
+/**
+ * (x, z) 칸의 땅 높이(쌓인 블록 수)를 구한다.
+ * @param {number} x - 블록 x 좌표(정수)
+ * @param {number} z - 블록 z 좌표(정수)
+ * @returns {number} 1 ~ MAX_TERRAIN_HEIGHT 사이의 정수
+ */
+function getTerrainHeight(x, z) {
+  const key = `${x},${z}`;
+  // PERF: 같은 칸을 여러 번 물어보므로 한 번 계산한 값은 저장해 두고 다시 쓴다
+  if (terrainHeightCache.has(key)) return terrainHeightCache.get(key);
+
+  // 큰 산(넓고 높게) + 작은 언덕(좁고 낮게)을 더해 자연스럽게 만든다
+  const bigHills = noise2D(x * CONFIG.TERRAIN_SCALE, z * CONFIG.TERRAIN_SCALE);
+  const smallHills = noise2D(x * CONFIG.TERRAIN_SCALE * 3, z * CONFIG.TERRAIN_SCALE * 3) * 0.3;
+  const rawHeight = CONFIG.BASE_TERRAIN_HEIGHT + (bigHills + smallHills) * CONFIG.TERRAIN_AMPLITUDE;
+  // 1 보다 낮거나 최대 높이보다 높지 않게 자른다
+  const height = Math.max(1, Math.min(CONFIG.MAX_TERRAIN_HEIGHT, Math.floor(rawHeight)));
+
+  terrainHeightCache.set(key, height);
+  return height;
+}
+
+/**
+ * (x, y, z) 위치에 있는 블록 종류를 알려 준다.
+ * @returns {string|null} 블록 종류 키 ('grass' 등). 비어 있으면 null
+ */
+function getBlock(x, y, z) {
+  // 지형 범위 밖이거나 땅 아래(y < 0)는 비어 있다
+  const halfSize = CONFIG.WORLD_SIZE / 2;
+  if (x < -halfSize || x >= halfSize || z < -halfSize || z >= halfSize || y < 0) return null;
+  // 땅 높이보다 낮은 칸은 잔디 블록
+  return y < getTerrainHeight(x, z) ? 'grass' : null;
+}
+
+// ===== 6. 지형을 화면에 그리기 (메시 만들기) =====
+// 블록 한 칸의 여섯 면. corners 는 바깥에서 봤을 때 반시계 방향(좌하 → 우하 → 우상 → 좌상)
+// NOTE: 꼭짓점 순서를 바꾸면 면이 뒤집혀 안 보이게 된다
+const BLOCK_FACES = [
+  { name: 'right', normal: [1, 0, 0], corners: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]] },
+  { name: 'left', normal: [-1, 0, 0], corners: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]] },
+  { name: 'top', normal: [0, 1, 0], corners: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]] },
+  { name: 'bottom', normal: [0, -1, 0], corners: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
+  { name: 'front', normal: [0, 0, 1], corners: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] },
+  { name: 'back', normal: [0, 0, -1], corners: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]] },
+];
+// 면 하나의 네 꼭짓점에 붙일 텍스처 좌표 (좌하, 우하, 우상, 좌상)
+const FACE_UVS = [[0, 0], [1, 0], [1, 1], [0, 1]];
+// 블록을 쌓을 수 있는 최대 높이 (지형 최대 높이 위로 여유를 둔다)
+const WORLD_HEIGHT_LIMIT = CONFIG.MAX_TERRAIN_HEIGHT + 16;
+
+// 재질 목록과, 재질 이름 → 목록 번호 표
+const blockMaterials = [];
+const materialIndexByName = {};
+for (const [blockType, blockInfo] of Object.entries(BLOCK_TYPES)) {
+  materialIndexByName[blockType] = blockMaterials.length;
+  blockMaterials.push(new THREE.MeshLambertMaterial({ color: blockInfo.color }));
+}
+
+/**
+ * 블록의 한 면을 어떤 재질로 그릴지 정한다.
+ * @param {string} blockType - 블록 종류
+ * @param {string} faceName - 면 이름 ('top', 'right' 등)
+ * @returns {number} blockMaterials 안의 번호
+ */
+function getFaceMaterialIndex(blockType, faceName) {
+  return materialIndexByName[blockType];
+}
+
+/**
+ * 정사각형 구역의 블록들을 하나의 메시로 만든다.
+ * PERF: 블록마다 Mesh 를 만들면 수만 개가 되어 매우 느리다.
+ *       그래서 ① 다른 블록에 가려진 면은 버리고 ② 보이는 면만 한 덩어리로 합쳐서 그린다.
+ * @param {number} startX - 구역의 가장 작은 x
+ * @param {number} startZ - 구역의 가장 작은 z
+ * @param {number} size - 구역 한 변의 블록 수
+ * @returns {THREE.Mesh} 합쳐진 메시
+ */
+function buildTerrainMesh(startX, startZ, size) {
+  // 재질 번호별로 면 데이터를 따로 모은다 (나중에 재질별 그룹으로 나누기 위해)
+  const facesByMaterial = blockMaterials.map(() => ({ positions: [], normals: [], uvs: [] }));
+
+  for (let x = startX; x < startX + size; x++) {
+    for (let z = startZ; z < startZ + size; z++) {
+      for (let y = 0; y < WORLD_HEIGHT_LIMIT; y++) {
+        const blockType = getBlock(x, y, z);
+        if (blockType === null) continue; // 빈 칸은 그릴 것이 없다
+        for (const face of BLOCK_FACES) {
+          // 이 면 바로 바깥에 블록이 있으면 가려져서 안 보이므로 건너뛴다
+          const [nx, ny, nz] = face.normal;
+          if (getBlock(x + nx, y + ny, z + nz) !== null) continue;
+          // 보이는 면이면 꼭짓점 4개를 추가한다
+          const faceData = facesByMaterial[getFaceMaterialIndex(blockType, face.name)];
+          face.corners.forEach((corner, cornerIndex) => {
+            faceData.positions.push(x + corner[0], y + corner[1], z + corner[2]);
+            faceData.normals.push(nx, ny, nz);
+            faceData.uvs.push(...FACE_UVS[cornerIndex]);
+          });
+        }
+      }
+    }
+  }
+  return createMeshFromFaces(facesByMaterial);
+}
+
+/**
+ * 재질별로 모은 면 데이터를 하나의 BufferGeometry 로 합쳐 메시를 만든다.
+ * @param {Array<{positions:number[], normals:number[], uvs:number[]}>} facesByMaterial
+ * @returns {THREE.Mesh}
+ */
+function createMeshFromFaces(facesByMaterial) {
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  const geometry = new THREE.BufferGeometry();
+
+  facesByMaterial.forEach((faceData, materialIndex) => {
+    const groupStart = indices.length;
+    const firstVertex = positions.length / 3;
+    const faceCount = faceData.positions.length / 12; // 면 하나 = 꼭짓점 4개 × 좌표 3개
+    for (let i = 0; i < faceCount; i++) {
+      // 사각형 하나 = 삼각형 두 개 (0,1,2) + (0,2,3)
+      const base = firstVertex + i * 4;
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    // NOTE: push(...큰배열) 은 수만 개를 한 번에 넘겨 "Maximum call stack" 오류가 나므로 하나씩 옮긴다
+    for (const value of faceData.positions) positions.push(value);
+    for (const value of faceData.normals) normals.push(value);
+    for (const value of faceData.uvs) uvs.push(value);
+    // 이 범위의 삼각형은 materialIndex 번 재질로 그리라고 알려 준다
+    geometry.addGroup(groupStart, indices.length - groupStart, materialIndex);
+  });
+
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  return new THREE.Mesh(geometry, blockMaterials);
+}
+
+// 지형 전체를 한 덩어리로 만들어 장면에 올린다 (가운데가 원점이 되도록)
+let terrainMesh = buildTerrainMesh(-CONFIG.WORLD_SIZE / 2, -CONFIG.WORLD_SIZE / 2, CONFIG.WORLD_SIZE);
+scene.add(terrainMesh);
+
+// ===== 7. 플레이어 상태 =====
 // 게임에서 바뀌는 값들은 state 한곳에 모은다
 const state = {
   isPlaying: false,                         // 게임 진행 중인가 (마우스가 잠겼는가)
   yaw: 0,                                   // 좌우로 돈 각도(라디안)
   pitch: 0,                                 // 위아래로 든 각도(라디안)
-  playerPosition: new THREE.Vector3(0, 0, 0), // 플레이어 발 위치
+  // 플레이어 발 위치 (처음에는 지형 전체가 내려다보이도록 높은 곳에서 시작)
+  playerPosition: new THREE.Vector3(0, CONFIG.MAX_TERRAIN_HEIGHT + 2, 0),
   pressedKeys: new Set(),                   // 지금 눌려 있는 키 목록
 };
 
-// ===== 6. 입력 처리 =====
+// ===== 8. 입력 처리 =====
 // HTML 에서 시작 안내 화면을 찾는다 (id 철자가 index.html 과 같아야 함)
 const startScreen = document.getElementById('start-screen');
 
@@ -118,7 +347,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ===== 7. 갱신 (update) =====
+// ===== 9. 갱신 (update) =====
 /**
  * WASD 입력에 따라 이번 프레임에 움직일 가로 방향을 구한다.
  * @returns {THREE.Vector3} 길이 1(또는 0)인 이동 방향 (y 는 항상 0)
@@ -165,7 +394,7 @@ function update(dt) {
   camera.rotation.set(state.pitch, state.yaw, 0);
 }
 
-// ===== 8. 게임 루프 (입력 → 갱신 → 그리기) =====
+// ===== 10. 게임 루프 (입력 → 갱신 → 그리기) =====
 // 시계: 프레임 사이에 흐른 시간을 재는 도구
 const clock = new THREE.Clock();
 
