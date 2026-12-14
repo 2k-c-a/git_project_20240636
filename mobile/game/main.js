@@ -57,9 +57,17 @@ scene.add(sunLight);
 
 // ===== 4. 블록 종류 =====
 // 블록 종류마다 기본 색을 정해 둔다 (키는 소문자 문자열)
+// 텍스처(그림) 목록. 그림 파일을 못 읽으면 fallbackColor 로 칠한다
+// 파일 위치: assets/textures/<이름>.png
+const TEXTURES = {
+  'grass-top': { fallbackColor: 0x5fa83a },
+  'dirt-side': { fallbackColor: 0x8b5a2b },
+};
+
+// 블록 종류마다 대표 색과, 윗면·옆면·아랫면에 붙일 텍스처 이름을 정한다 (키는 소문자 문자열)
 const BLOCK_TYPES = {
-  grass: { color: 0x5fa83a },
-  dirt: { color: 0x8b5a2b },
+  grass: { color: 0x5fa83a, faces: { top: 'grass-top', side: 'dirt-side', bottom: 'dirt-side' } },
+  dirt: { color: 0x8b5a2b, faces: { top: 'dirt-side', side: 'dirt-side', bottom: 'dirt-side' } },
 };
 
 // ===== 5. 지형 생성 (심플렉스 노이즈) =====
@@ -210,12 +218,43 @@ const FACE_UVS = [[0, 0], [1, 0], [1, 1], [0, 1]];
 // 블록을 쌓을 수 있는 최대 높이 (지형 최대 높이 위로 여유를 둔다)
 const WORLD_HEIGHT_LIMIT = CONFIG.MAX_TERRAIN_HEIGHT + 16;
 
-// 재질 목록과, 재질 이름 → 목록 번호 표
+// 텍스처 하나당 재질 하나를 만든다. 재질 목록과, 텍스처 이름 → 목록 번호 표
 const blockMaterials = [];
 const materialIndexByName = {};
-for (const [blockType, blockInfo] of Object.entries(BLOCK_TYPES)) {
-  materialIndexByName[blockType] = blockMaterials.length;
-  blockMaterials.push(new THREE.MeshLambertMaterial({ color: blockInfo.color }));
+// 그림 파일을 읽어 오는 도구
+const textureLoader = new THREE.TextureLoader();
+
+/**
+ * 텍스처 재질을 만든다. 처음에는 기본 색으로 칠해 두고, 그림을 다 읽으면 그림으로 바꾼다.
+ * NOTE: 그림 읽기는 시간이 걸리고 실패할 수도 있으므로(파일 없음, file:// 로 열기 등)
+ *       실패해도 블록이 기본 색으로 보이게 한다.
+ * @param {string} textureName - TEXTURES 의 키 (파일 이름)
+ * @returns {THREE.MeshLambertMaterial}
+ */
+function createTextureMaterial(textureName) {
+  const material = new THREE.MeshLambertMaterial({ color: TEXTURES[textureName].fallbackColor });
+  textureLoader.load(
+    `assets/textures/${textureName}.png`,
+    // 성공: 그림을 붙이고, 그림 색이 그대로 보이도록 재질 색을 흰색으로 바꾼다
+    (texture) => {
+      // 픽셀 그림을 확대할 때 번지지 않고 또렷한 네모로 보이게 한다
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.NearestFilter;
+      material.map = texture;
+      material.color.set(0xffffff);
+      // 재질 설정이 바뀌었으니 다시 준비하라고 알린다
+      material.needsUpdate = true;
+    },
+    undefined, // 진행률은 쓰지 않는다
+    // 실패: 기본 색을 그대로 쓰고, 개발자가 알 수 있게 경고를 남긴다
+    (error) => console.warn(`텍스처 ${textureName}.png 를 읽지 못해 기본 색을 씁니다.`, error)
+  );
+  return material;
+}
+
+for (const textureName of Object.keys(TEXTURES)) {
+  materialIndexByName[textureName] = blockMaterials.length;
+  blockMaterials.push(createTextureMaterial(textureName));
 }
 
 /**
@@ -225,7 +264,12 @@ for (const [blockType, blockInfo] of Object.entries(BLOCK_TYPES)) {
  * @returns {number} blockMaterials 안의 번호
  */
 function getFaceMaterialIndex(blockType, faceName) {
-  return materialIndexByName[blockType];
+  const faces = BLOCK_TYPES[blockType].faces;
+  // 윗면·아랫면이 아니면 모두 옆면 그림을 쓴다
+  let textureName = faces.side;
+  if (faceName === 'top') textureName = faces.top;
+  if (faceName === 'bottom') textureName = faces.bottom;
+  return materialIndexByName[textureName];
 }
 
 /**
