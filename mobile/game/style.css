@@ -37,6 +37,19 @@ canvas {
   opacity: 0.8;
 }
 
+/* 조준점: 화면 정가운데에 고정 */
+#crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%); /* 자기 크기의 절반만큼 당겨서 정확히 가운데 */
+  color: white;
+  font-size: 28px;
+  text-shadow: 0 0 3px black;       /* 밝은 하늘에서도 보이도록 검은 테두리 */
+  pointer-events: none;             /* 클릭이 조준점에 막히지 않고 게임으로 가게 */
+  user-select: none;
+}
+
 /* 상태 클래스: 숨기기 */
 .is-hidden {
   display: none !important;

@@ -14,6 +14,7 @@ const CONFIG = {
   MAX_TERRAIN_HEIGHT: 24,   // 지형 최대 높이 (블록 수)
   TERRAIN_SCALE: 0.03,      // 작을수록 산이 넓고 완만해진다
   TERRAIN_AMPLITUDE: 10,    // 클수록 산은 높고 계곡은 깊어진다
+  REACH_DISTANCE: 5,        // 블록을 조준·설치할 수 있는 최대 거리 (블록 단위)
   PLAYER_SPEED: 5,          // 초당 이동 블록 수
   PLAYER_EYE_HEIGHT: 1.6,   // 발에서 눈까지 높이 (블록 단위)
   MOUSE_SENSITIVITY: 0.002, // 마우스 1픽셀 움직일 때 도는 각도(라디안)
@@ -160,6 +161,17 @@ function getTerrainHeight(x, z) {
   return height;
 }
 
+// 플레이어가 설치·파괴해서 원래 지형과 달라진 블록들. 키: "x,y,z", 값: 블록 종류 (부순 칸은 null)
+// NOTE: 지형은 씨앗값으로 언제든 다시 만들 수 있으므로, 바뀐 블록만 기억하면 된다
+const changedBlocks = new Map();
+
+/**
+ * 블록 좌표를 "x,y,z" 문자열 키로 바꾼다. (Map 의 키로 쓰기 위해)
+ */
+function getBlockKey(x, y, z) {
+  return `${x},${y},${z}`;
+}
+
 /**
  * (x, y, z) 위치에 있는 블록 종류를 알려 준다.
  * @returns {string|null} 블록 종류 키 ('grass' 등). 비어 있으면 null
@@ -168,6 +180,9 @@ function getBlock(x, y, z) {
   // 지형 범위 밖이거나 땅 아래(y < 0)는 비어 있다
   const halfSize = CONFIG.WORLD_SIZE / 2;
   if (x < -halfSize || x >= halfSize || z < -halfSize || z >= halfSize || y < 0) return null;
+  // 플레이어가 바꾼 칸이면 바뀐 값을 먼저 돌려준다
+  const key = getBlockKey(x, y, z);
+  if (changedBlocks.has(key)) return changedBlocks.get(key);
   // 땅 높이보다 낮은 칸은 잔디 블록
   return y < getTerrainHeight(x, z) ? 'grass' : null;
 }
@@ -347,7 +362,79 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ===== 9. 갱신 (update) =====
+// ===== 9. 블록 설치·파괴 =====
+// 광선(Raycaster): 카메라에서 화면 가운데로 보이지 않는 레이저를 쏴서 처음 닿는 물체를 찾는 도구
+const raycaster = new THREE.Raycaster();
+// 화면 정가운데 좌표 (Three.js 화면 좌표는 가운데가 (0, 0))
+const SCREEN_CENTER = new THREE.Vector2(0, 0);
+
+/**
+ * 한 칸의 블록을 바꾸고 지형을 다시 그린다.
+ * @param {string|null} blockType - 놓을 블록 종류. null 이면 부수기
+ */
+function setBlock(x, y, z, blockType) {
+  changedBlocks.set(getBlockKey(x, y, z), blockType);
+  rebuildTerrain();
+}
+
+/**
+ * 지형 메시를 새로 만들어 바꿔 끼운다.
+ */
+function rebuildTerrain() {
+  scene.remove(terrainMesh);
+  // 옛 모양 데이터는 그래픽 메모리에서 지운다 (안 지우면 메모리가 계속 쌓인다)
+  terrainMesh.geometry.dispose();
+  terrainMesh = buildTerrainMesh(-CONFIG.WORLD_SIZE / 2, -CONFIG.WORLD_SIZE / 2, CONFIG.WORLD_SIZE);
+  scene.add(terrainMesh);
+}
+
+/**
+ * 조준점이 가리키는 블록과, 그 블록의 바깥쪽 빈 칸을 찾는다.
+ * @returns {{block: number[], outside: number[]} | null} 도달 거리 안에 블록이 없으면 null
+ */
+function getTargetBlock() {
+  // 카메라 위치·각도를 방금 바꿨을 수 있으므로 최신 값으로 계산해 둔다
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(SCREEN_CENTER, camera);
+  raycaster.far = CONFIG.REACH_DISTANCE; // 이보다 먼 블록은 무시
+  const hits = raycaster.intersectObject(terrainMesh);
+  if (hits.length === 0) return null;
+
+  const hitPoint = hits[0].point;      // 광선이 닿은 점 (블록 표면 위)
+  const normal = hits[0].face.normal;  // 닿은 면이 바라보는 방향 (바깥쪽)
+  // 표면에서 면 안쪽으로 반 칸 들어간 점 → 그 점이 속한 칸이 조준한 블록
+  const block = [
+    Math.floor(hitPoint.x - normal.x * 0.5),
+    Math.floor(hitPoint.y - normal.y * 0.5),
+    Math.floor(hitPoint.z - normal.z * 0.5),
+  ];
+  // 조준한 면의 바깥쪽 칸 → 새 블록을 놓을 자리
+  const outside = [block[0] + normal.x, block[1] + normal.y, block[2] + normal.z];
+  return { block, outside };
+}
+
+/**
+ * 마우스 버튼을 누르면 블록을 부수거나(좌클릭) 놓는다(우클릭).
+ * @param {MouseEvent} event
+ */
+function handleMouseDown(event) {
+  if (!state.isPlaying) return;
+  const target = getTargetBlock();
+  if (target === null) return; // 닿는 블록이 없으면 아무것도 안 함
+
+  const LEFT_BUTTON = 0;
+  const RIGHT_BUTTON = 2;
+  if (event.button === LEFT_BUTTON) {
+    setBlock(...target.block, null);
+  } else if (event.button === RIGHT_BUTTON) {
+    setBlock(...target.outside, 'grass');
+  }
+}
+document.addEventListener('mousedown', handleMouseDown);
+// 우클릭 때 브라우저 기본 메뉴(뒤로 가기, 검사 등)가 뜨지 않게 막는다
+document.addEventListener('contextmenu', (event) => event.preventDefault());
+
+// ===== 10. 갱신 (update) =====
 /**
  * WASD 입력에 따라 이번 프레임에 움직일 가로 방향을 구한다.
  * @returns {THREE.Vector3} 길이 1(또는 0)인 이동 방향 (y 는 항상 0)
@@ -394,7 +481,7 @@ function update(dt) {
   camera.rotation.set(state.pitch, state.yaw, 0);
 }
 
-// ===== 10. 게임 루프 (입력 → 갱신 → 그리기) =====
+// ===== 11. 게임 루프 (입력 → 갱신 → 그리기) =====
 // 시계: 프레임 사이에 흐른 시간을 재는 도구
 const clock = new THREE.Clock();
 
