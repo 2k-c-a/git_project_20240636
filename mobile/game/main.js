@@ -9,7 +9,9 @@
 const CONFIG = {
   SKY_COLOR: 0x87ceeb,      // 하늘색
   WORLD_SEED: 20240636,     // 지형 모양을 정하는 씨앗값. 같은 값이면 항상 같은 지형이 나온다
-  WORLD_SIZE: 64,           // 지형 한 변의 블록 수
+  CHUNK_SIZE: 16,           // 한 청크의 가로/세로 블록 수
+  RENDER_DISTANCE: 3,       // 청크 단위. 클수록 멀리 보이지만 느려짐
+  CHUNKS_PER_FRAME: 1,      // 한 프레임에 새로 만드는 청크 수 (많으면 이동할 때 화면이 끊긴다)
   BASE_TERRAIN_HEIGHT: 8,   // 평균 땅 높이 (블록 수)
   MAX_TERRAIN_HEIGHT: 24,   // 지형 최대 높이 (블록 수)
   TERRAIN_SCALE: 0.03,      // 작을수록 산이 넓고 완만해진다
@@ -192,9 +194,8 @@ function getBlockKey(x, y, z) {
  * @returns {string|null} 블록 종류 키 ('grass' 등). 비어 있으면 null
  */
 function getBlock(x, y, z) {
-  // 지형 범위 밖이거나 땅 아래(y < 0)는 비어 있다
-  const halfSize = CONFIG.WORLD_SIZE / 2;
-  if (x < -halfSize || x >= halfSize || z < -halfSize || z >= halfSize || y < 0) return null;
+  // 땅 아래(y < 0)나 쌓을 수 있는 높이 위는 비어 있다 (가로 방향으로는 끝이 없다)
+  if (y < 0 || y >= WORLD_HEIGHT_LIMIT) return null;
   // 플레이어가 바꾼 칸이면 바뀐 값을 먼저 돌려준다
   const key = getBlockKey(x, y, z);
   if (changedBlocks.has(key)) return changedBlocks.get(key);
@@ -344,11 +345,106 @@ function createMeshFromFaces(facesByMaterial) {
   return new THREE.Mesh(geometry, blockMaterials);
 }
 
-// 지형 전체를 한 덩어리로 만들어 장면에 올린다 (가운데가 원점이 되도록)
-let terrainMesh = buildTerrainMesh(-CONFIG.WORLD_SIZE / 2, -CONFIG.WORLD_SIZE / 2, CONFIG.WORLD_SIZE);
-scene.add(terrainMesh);
+// ===== 7. 무한 지형 (청크) =====
+// 청크: 지형을 16×16 칸 기둥으로 잘라 놓은 조각. 플레이어 주변 조각만 만들어 두고, 멀어지면 지운다
+// 지금 화면에 있는 청크 메시들. 키: "cx,cz"
+// NOTE: 이 표로 이미 만든 청크를 기억해야 같은 청크를 두 번 만들지 않는다
+const chunkMeshes = new Map();
 
-// ===== 7. 플레이어 상태 =====
+/**
+ * 블록 좌표(x 또는 z)가 몇 번째 청크에 속하는지 구한다. (블록 → 청크 변환은 이 함수로만 한다)
+ * 예: CHUNK_SIZE 가 16 이면 0~15 → 0, 16~31 → 1, -1~-16 → -1
+ */
+function getChunkCoordinate(blockCoordinate) {
+  return Math.floor(blockCoordinate / CONFIG.CHUNK_SIZE);
+}
+
+/**
+ * 청크 좌표를 "cx,cz" 문자열 키로 바꾼다.
+ */
+function getChunkKey(chunkX, chunkZ) {
+  return `${chunkX},${chunkZ}`;
+}
+
+/**
+ * 청크 하나를 만들어 장면에 올린다. 이미 있으면 새로 만들어 바꿔 끼운다.
+ */
+function buildChunk(chunkX, chunkZ) {
+  removeChunk(chunkX, chunkZ); // 옛 메시가 있으면 먼저 정리
+  const size = CONFIG.CHUNK_SIZE;
+  const mesh = buildTerrainMesh(chunkX * size, chunkZ * size, size);
+  chunkMeshes.set(getChunkKey(chunkX, chunkZ), mesh);
+  scene.add(mesh);
+}
+
+/**
+ * 청크 하나를 장면에서 빼고 메모리를 정리한다.
+ */
+function removeChunk(chunkX, chunkZ) {
+  const key = getChunkKey(chunkX, chunkZ);
+  const mesh = chunkMeshes.get(key);
+  if (mesh === undefined) return; // 없는 청크면 할 일 없음
+  scene.remove(mesh);
+  // 모양 데이터는 그래픽 메모리에서 직접 지워야 한다 (재질은 모든 청크가 같이 쓰므로 지우지 않는다)
+  mesh.geometry.dispose();
+  chunkMeshes.delete(key);
+}
+
+/**
+ * 플레이어 주변에 필요한 청크를 만들고, 멀어진 청크를 정리한다. 매 프레임 호출한다.
+ * @param {number} maxBuildCount - 이번에 새로 만들 수 있는 최대 청크 수
+ */
+function updateChunks(maxBuildCount) {
+  const playerChunkX = getChunkCoordinate(Math.floor(state.player.position.x));
+  const playerChunkZ = getChunkCoordinate(Math.floor(state.player.position.z));
+  const distance = CONFIG.RENDER_DISTANCE;
+
+  // 1) 렌더 거리 안에서 아직 없는 청크를 찾는다
+  const missingChunks = [];
+  for (let dx = -distance; dx <= distance; dx++) {
+    for (let dz = -distance; dz <= distance; dz++) {
+      const chunkX = playerChunkX + dx;
+      const chunkZ = playerChunkZ + dz;
+      if (!chunkMeshes.has(getChunkKey(chunkX, chunkZ))) {
+        missingChunks.push({ chunkX, chunkZ, distanceSquared: dx * dx + dz * dz });
+      }
+    }
+  }
+  // 가까운 청크부터 만든다 (발밑이 먼저 보이도록)
+  missingChunks.sort((a, b) => a.distanceSquared - b.distanceSquared);
+  // PERF: 한 프레임에 전부 만들면 화면이 멈칫하므로 몇 개씩 나눠서 만든다
+  for (const chunk of missingChunks.slice(0, maxBuildCount)) {
+    buildChunk(chunk.chunkX, chunk.chunkZ);
+  }
+
+  // 2) 렌더 거리보다 1칸 더 멀어진 청크는 지운다 (경계에서 왔다 갔다 할 때 계속 지웠다 만들지 않도록 1칸 여유)
+  for (const key of chunkMeshes.keys()) {
+    const [chunkX, chunkZ] = key.split(',').map(Number);
+    const isFar = Math.abs(chunkX - playerChunkX) > distance + 1 || Math.abs(chunkZ - playerChunkZ) > distance + 1;
+    if (isFar) {
+      removeChunk(chunkX, chunkZ);
+      forgetTerrainHeights(chunkX, chunkZ);
+    }
+  }
+}
+
+/**
+ * 지운 청크의 땅 높이 기억을 지운다. (멀리 여행할수록 기억이 끝없이 쌓이는 것을 막는다)
+ */
+function forgetTerrainHeights(chunkX, chunkZ) {
+  const size = CONFIG.CHUNK_SIZE;
+  for (let x = chunkX * size; x < (chunkX + 1) * size; x++) {
+    for (let z = chunkZ * size; z < (chunkZ + 1) * size; z++) {
+      terrainHeightCache.delete(`${x},${z}`);
+    }
+  }
+}
+
+// 하늘색 안개: 멀리 있는 청크가 갑자기 생기거나 사라지는 경계를 자연스럽게 가린다
+const fogEndDistance = CONFIG.RENDER_DISTANCE * CONFIG.CHUNK_SIZE;
+scene.fog = new THREE.Fog(CONFIG.SKY_COLOR, fogEndDistance * 0.5, fogEndDistance);
+
+// ===== 8. 플레이어 상태 =====
 // 처음 나타나는 위치 (블록 한가운데, 가장 높은 산보다 위 → 떨어지면서 땅에 내려선다)
 const SPAWN_POSITION = new THREE.Vector3(0.5, CONFIG.MAX_TERRAIN_HEIGHT + 2, 0.5);
 
@@ -378,7 +474,7 @@ const state = {
   pressedKeys: new Set(),                   // 지금 눌려 있는 키 목록
 };
 
-// ===== 8. 중력과 충돌 =====
+// ===== 9. 중력과 충돌 =====
 // 경계에 딱 붙어 있을 때 옆 칸과 겹친다고 잘못 판단하지 않도록 빼 주는 아주 작은 값
 const COLLISION_EPSILON = 0.001;
 
@@ -456,7 +552,7 @@ function updateBody(body, dt) {
   }
 }
 
-// ===== 9. 입력 처리 =====
+// ===== 10. 입력 처리 =====
 // HTML 에서 시작 안내 화면을 찾는다 (id 철자가 index.html 과 같아야 함)
 const startScreen = document.getElementById('start-screen');
 
@@ -510,30 +606,32 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ===== 10. 블록 설치·파괴 =====
+// ===== 11. 블록 설치·파괴 =====
 // 광선(Raycaster): 카메라에서 화면 가운데로 보이지 않는 레이저를 쏴서 처음 닿는 물체를 찾는 도구
 const raycaster = new THREE.Raycaster();
 // 화면 정가운데 좌표 (Three.js 화면 좌표는 가운데가 (0, 0))
 const SCREEN_CENTER = new THREE.Vector2(0, 0);
 
 /**
- * 한 칸의 블록을 바꾸고 지형을 다시 그린다.
+ * 한 칸의 블록을 바꾸고, 그 블록이 있는 청크를 다시 그린다.
  * @param {string|null} blockType - 놓을 블록 종류. null 이면 부수기
  */
 function setBlock(x, y, z, blockType) {
   changedBlocks.set(getBlockKey(x, y, z), blockType);
-  rebuildTerrain();
-}
-
-/**
- * 지형 메시를 새로 만들어 바꿔 끼운다.
- */
-function rebuildTerrain() {
-  scene.remove(terrainMesh);
-  // 옛 모양 데이터는 그래픽 메모리에서 지운다 (안 지우면 메모리가 계속 쌓인다)
-  terrainMesh.geometry.dispose();
-  terrainMesh = buildTerrainMesh(-CONFIG.WORLD_SIZE / 2, -CONFIG.WORLD_SIZE / 2, CONFIG.WORLD_SIZE);
-  scene.add(terrainMesh);
+  // 이 블록 + 앞뒤좌우 칸이 속한 청크를 모두 다시 그린다
+  // NOTE: 청크 경계의 블록을 부수면 옆 청크의 가려졌던 면이 드러나므로 옆 청크도 다시 그려야 한다
+  const chunkKeysToRebuild = new Set();
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const chunkX = getChunkCoordinate(x + dx);
+    const chunkZ = getChunkCoordinate(z + dz);
+    chunkKeysToRebuild.add(getChunkKey(chunkX, chunkZ));
+  }
+  for (const key of chunkKeysToRebuild) {
+    // 화면에 있는 청크만 다시 그린다 (없는 청크는 나중에 만들 때 반영된다)
+    if (!chunkMeshes.has(key)) continue;
+    const [chunkX, chunkZ] = key.split(',').map(Number);
+    buildChunk(chunkX, chunkZ);
+  }
 }
 
 /**
@@ -545,7 +643,8 @@ function getTargetBlock() {
   camera.updateMatrixWorld();
   raycaster.setFromCamera(SCREEN_CENTER, camera);
   raycaster.far = CONFIG.REACH_DISTANCE; // 이보다 먼 블록은 무시
-  const hits = raycaster.intersectObject(terrainMesh);
+  // 화면에 있는 모든 청크 메시를 대상으로 광선을 쏜다
+  const hits = raycaster.intersectObjects([...chunkMeshes.values()]);
   if (hits.length === 0) return null;
 
   const hitPoint = hits[0].point;      // 광선이 닿은 점 (블록 표면 위)
@@ -600,7 +699,7 @@ document.addEventListener('mousedown', handleMouseDown);
 // 우클릭 때 브라우저 기본 메뉴(뒤로 가기, 검사 등)가 뜨지 않게 막는다
 document.addEventListener('contextmenu', (event) => event.preventDefault());
 
-// ===== 11. 갱신 (update) =====
+// ===== 12. 갱신 (update) =====
 /**
  * WASD 입력에 따라 이번 프레임에 움직일 가로 방향을 구한다.
  * @returns {THREE.Vector3} 길이 1(또는 0)인 이동 방향 (y 는 항상 0)
@@ -651,6 +750,9 @@ function update(dt) {
     }
   }
 
+  // 플레이어 주변 청크를 만들고 먼 청크를 정리한다
+  updateChunks(CONFIG.CHUNKS_PER_FRAME);
+
   // 카메라를 플레이어 눈높이에 두고, 바라보는 각도를 적용한다
   camera.position.set(
     player.position.x,
@@ -660,7 +762,7 @@ function update(dt) {
   camera.rotation.set(state.pitch, state.yaw, 0);
 }
 
-// ===== 12. 게임 루프 (입력 → 갱신 → 그리기) =====
+// ===== 13. 게임 루프 (입력 → 갱신 → 그리기) =====
 // 시계: 프레임 사이에 흐른 시간을 재는 도구
 const clock = new THREE.Clock();
 
@@ -678,5 +780,7 @@ function gameLoop() {
   renderer.render(scene, camera);
 }
 
+// 시작 전에 발밑과 바로 옆 청크(3×3 = 9개)는 미리 만들어 둔다 (나머지는 게임 루프에서 조금씩)
+updateChunks(9);
 // 게임 루프 시작
 gameLoop();
