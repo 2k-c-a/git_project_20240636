@@ -26,6 +26,11 @@ const CONFIG = {
   MAX_FALL_SPEED: 30,       // 아무리 오래 떨어져도 이보다 빨라지지 않는다 (초당 블록 수)
   PHYSICS_STEP_SECONDS: 0.01, // 물리 계산 한 걸음의 시간. 작을수록 정확하지만 계산이 많아진다
   FALL_LIMIT_Y: -20,        // 이보다 아래로 떨어지면 처음 위치로 되돌린다
+  STORAGE_KEY: 'voxelWorld:changedBlocks:v1', // localStorage 저장 이름 (형식을 바꾸면 v2 로 올린다)
+  PARTICLE_COUNT: 12,       // 블록 하나를 부술 때 튀는 파편 수
+  PARTICLE_SIZE: 0.15,      // 파편 한 변의 길이 (블록 단위)
+  PARTICLE_SPEED: 3,        // 파편이 튀어 나가는 최대 속도 (초당 블록 수)
+  PARTICLE_LIFETIME_SECONDS: 1, // 파편이 사라지기까지의 시간(초)
   MOUSE_SENSITIVITY: 0.002, // 마우스 1픽셀 움직일 때 도는 각도(라디안)
   MAX_FRAME_SECONDS: 0.05,  // 한 프레임 간격의 최댓값 (탭 전환 후 순간이동 방지)
 };
@@ -625,6 +630,8 @@ const SCREEN_CENTER = new THREE.Vector2(0, 0);
  */
 function setBlock(x, y, z, blockType) {
   changedBlocks.set(getBlockKey(x, y, z), blockType);
+  // 바뀔 때마다 바로 저장해서 새로고침해도 남아 있게 한다
+  saveChangedBlocks();
   // 이 블록 + 앞뒤좌우 칸이 속한 청크를 모두 다시 그린다
   // NOTE: 청크 경계의 블록을 부수면 옆 청크의 가려졌던 면이 드러나므로 옆 청크도 다시 그려야 한다
   const chunkKeysToRebuild = new Set();
@@ -679,7 +686,10 @@ function handleMouseDown(event) {
   const LEFT_BUTTON = 0;
   const RIGHT_BUTTON = 2;
   if (event.button === LEFT_BUTTON) {
+    // 지우기 전에 종류를 알아 둔다 (파편 색을 정하기 위해)
+    const brokenBlockType = getBlock(...target.block);
     setBlock(...target.block, null);
+    spawnBreakParticles(target.block, brokenBlockType);
   } else if (event.button === RIGHT_BUTTON) {
     // 플레이어 몸이 있는 자리에 블록을 놓으면 블록 속에 갇히므로 막는다
     if (isBlockTouchingBody(target.outside, state.player)) return;
@@ -746,7 +756,146 @@ function handleInventoryKey(event) {
 }
 document.addEventListener('keydown', handleInventoryKey);
 
-// ===== 13. 갱신 (update) =====
+// ===== 13. 저장·불러오기 (localStorage) =====
+// 저장 형식 (v1): { "x,y,z": "블록종류" 또는 null(부순 칸), ... }  — 바뀐 블록만 저장한다
+// NOTE: 이 형식을 바꾸면 예전 저장을 못 읽으므로, 바꿀 때는 STORAGE_KEY 의 버전(v1 → v2)도 올린다
+// 블록 좌표 키 모양 검사용: 정수 3개를 쉼표로 이은 글자 (예: "10,5,-3")
+const BLOCK_KEY_PATTERN = /^-?\d+,-?\d+,-?\d+$/;
+
+/**
+ * 바뀐 블록 목록을 localStorage 에 저장한다.
+ */
+function saveChangedBlocks() {
+  // Map 은 JSON 으로 바로 바꿀 수 없으므로 일반 객체로 옮긴다
+  const savedData = Object.fromEntries(changedBlocks);
+  try {
+    localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(savedData));
+  } catch (error) {
+    // 저장 공간이 가득 찼거나(QuotaExceededError) 저장이 막힌 경우
+    console.error('블록 변경 내용을 저장하지 못했습니다:', error);
+  }
+}
+
+/**
+ * 저장 항목 하나가 올바른 모양인지 검사한다. (사용자가 고친 데이터나 깨진 데이터를 믿지 않는다)
+ * @param {string} key - "x,y,z"
+ * @param {*} blockType - 블록 종류 문자열 또는 null
+ * @returns {boolean}
+ */
+function isValidSavedEntry(key, blockType) {
+  if (!BLOCK_KEY_PATTERN.test(key)) return false;
+  return blockType === null || BLOCK_TYPES[blockType] !== undefined;
+}
+
+/**
+ * localStorage 에서 바뀐 블록 목록을 읽어 온다. 데이터가 깨져 있어도 게임은 멈추지 않는다.
+ */
+function loadChangedBlocks() {
+  try {
+    const savedText = localStorage.getItem(CONFIG.STORAGE_KEY);
+    if (savedText === null) return; // 저장한 적이 없으면 새 세상으로 시작
+    const savedData = JSON.parse(savedText);
+    // 객체가 아니면(숫자, 배열 등) 잘못된 데이터
+    if (typeof savedData !== 'object' || savedData === null || Array.isArray(savedData)) {
+      throw new Error('저장 데이터가 객체 모양이 아닙니다.');
+    }
+    let skippedCount = 0;
+    for (const [key, blockType] of Object.entries(savedData)) {
+      if (isValidSavedEntry(key, blockType)) {
+        changedBlocks.set(key, blockType);
+      } else {
+        skippedCount++;
+      }
+    }
+    if (skippedCount > 0) console.warn(`잘못된 저장 항목 ${skippedCount}개를 건너뛰었습니다.`);
+  } catch (error) {
+    console.warn('저장 데이터를 읽지 못해 새로 시작합니다:', error);
+    changedBlocks.clear();
+  }
+}
+
+/**
+ * 저장 데이터를 지우고 지형을 처음 상태로 되돌린다. (R 키)
+ */
+function resetSavedWorld() {
+  localStorage.removeItem(CONFIG.STORAGE_KEY);
+  changedBlocks.clear();
+  // 화면에 있는 청크를 모두 다시 그려 원래 지형으로 돌린다
+  for (const key of [...chunkMeshes.keys()]) {
+    const [chunkX, chunkZ] = key.split(',').map(Number);
+    buildChunk(chunkX, chunkZ);
+  }
+}
+
+document.addEventListener('keydown', (event) => {
+  // 게임 중일 때만 R 키로 초기화한다 (안내 화면에서 실수로 누르는 것을 막기 위해)
+  if (event.code === 'KeyR' && state.isPlaying) resetSavedWorld();
+});
+
+// ===== 14. 파괴 파편 =====
+// 지금 날아다니는 파편 목록
+const particles = [];
+// PERF: 파편 모양은 모두 같으므로 하나만 만들어 같이 쓴다
+const particleGeometry = new THREE.BoxGeometry(CONFIG.PARTICLE_SIZE, CONFIG.PARTICLE_SIZE, CONFIG.PARTICLE_SIZE);
+// 블록 종류별 파편 재질 (한 번 만든 재질은 다시 쓴다). 키: 블록 종류
+const particleMaterialByBlockType = {};
+
+/**
+ * 블록 종류에 맞는 색의 파편 재질을 돌려준다.
+ */
+function getParticleMaterial(blockType) {
+  if (particleMaterialByBlockType[blockType] === undefined) {
+    particleMaterialByBlockType[blockType] = new THREE.MeshLambertMaterial({ color: BLOCK_TYPES[blockType].color });
+  }
+  return particleMaterialByBlockType[blockType];
+}
+
+/**
+ * 부서진 블록 자리에서 같은 색 파편을 사방으로 튀긴다.
+ * @param {number[]} blockPosition - [x, y, z] 부서진 블록 좌표
+ * @param {string|null} blockType - 부서진 블록 종류
+ */
+function spawnBreakParticles(blockPosition, blockType) {
+  if (blockType === null) return;
+  const material = getParticleMaterial(blockType);
+  for (let i = 0; i < CONFIG.PARTICLE_COUNT; i++) {
+    const mesh = new THREE.Mesh(particleGeometry, material);
+    // 블록 한가운데(+0.5)에서 시작
+    mesh.position.set(blockPosition[0] + 0.5, blockPosition[1] + 0.5, blockPosition[2] + 0.5);
+    scene.add(mesh);
+    // 옆으로는 아무 방향, 위로는 조금 더 세게 튀도록 무작위 속도를 준다
+    const speed = CONFIG.PARTICLE_SPEED;
+    const velocity = new THREE.Vector3(
+      (Math.random() - 0.5) * 2 * speed,
+      Math.random() * speed,
+      (Math.random() - 0.5) * 2 * speed
+    );
+    particles.push({ mesh, velocity, ageSeconds: 0 });
+  }
+}
+
+/**
+ * 파편을 움직이고, 오래된 파편은 지운다.
+ * @param {number} dt - 흐른 시간(초)
+ */
+function updateParticles(dt) {
+  // NOTE: 배열에서 지우면서 돌 때는 뒤에서부터 돌아야 순서가 꼬이지 않는다
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const particle = particles[i];
+    particle.ageSeconds += dt;
+    if (particle.ageSeconds >= CONFIG.PARTICLE_LIFETIME_SECONDS) {
+      // 장면에서 빼고 목록에서도 지운다 (모양·재질은 다른 파편과 같이 쓰므로 dispose 하지 않는다)
+      scene.remove(particle.mesh);
+      particles.splice(i, 1);
+      continue;
+    }
+    // 파편에도 중력을 준다 (블록 충돌은 계산하지 않음: 1초 뒤 사라지므로 단순하게)
+    particle.velocity.y -= CONFIG.GRAVITY * dt;
+    particle.mesh.position.addScaledVector(particle.velocity, dt);
+  }
+}
+
+// ===== 15. 갱신 (update) =====
 /**
  * WASD 입력에 따라 이번 프레임에 움직일 가로 방향을 구한다.
  * @returns {THREE.Vector3} 길이 1(또는 0)인 이동 방향 (y 는 항상 0)
@@ -799,6 +948,8 @@ function update(dt) {
 
   // 플레이어 주변 청크를 만들고 먼 청크를 정리한다
   updateChunks(CONFIG.CHUNKS_PER_FRAME);
+  // 파편 움직이기·정리
+  updateParticles(dt);
 
   // 카메라를 플레이어 눈높이에 두고, 바라보는 각도를 적용한다
   camera.position.set(
@@ -809,7 +960,7 @@ function update(dt) {
   camera.rotation.set(state.pitch, state.yaw, 0);
 }
 
-// ===== 14. 게임 루프 (입력 → 갱신 → 그리기) =====
+// ===== 16. 게임 루프 (입력 → 갱신 → 그리기) =====
 // 시계: 프레임 사이에 흐른 시간을 재는 도구
 const clock = new THREE.Clock();
 
@@ -827,6 +978,8 @@ function gameLoop() {
   renderer.render(scene, camera);
 }
 
+// 저장해 둔 블록 변경 내용을 먼저 불러온다 (청크를 만들기 전에 해야 반영된다)
+loadChangedBlocks();
 // 시작 전에 발밑과 바로 옆 청크(3×3 = 9개)는 미리 만들어 둔다 (나머지는 게임 루프에서 조금씩)
 updateChunks(9);
 // 게임 루프 시작
