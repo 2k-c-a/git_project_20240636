@@ -19,14 +19,23 @@ const pendingSpawns = [];
  * @returns {string} MOB_TYPES 의 키
  */
 function pickMobType(category) {
-  const candidates = Object.entries(MOB_TYPES).filter(([, info]) => info.category === category);
-  const totalWeight = candidates.reduce((sum, [, info]) => sum + info.spawnWeight, 0);
+  // 1) 이 category 에 속하는 몹 종류만 모으고, 비율(spawnWeight)을 모두 더한다
+  const candidates = [];
+  let totalWeight = 0;
+  for (const mobType of Object.keys(MOB_TYPES)) {
+    if (MOB_TYPES[mobType].category !== category) continue;
+    candidates.push(mobType);
+    totalWeight += MOB_TYPES[mobType].spawnWeight;
+  }
+  // 2) 0 ~ 전체 비율 사이의 수를 하나 뽑는다
+  //    (눈금자 위에 종류마다 비율만큼 칸을 차지하게 줄 세우고, 뽑은 수가 어느 칸에 떨어지는지 본다)
   let roll = Math.random() * totalWeight;
-  for (const [mobType, info] of candidates) {
-    roll -= info.spawnWeight;
+  for (const mobType of candidates) {
+    roll -= MOB_TYPES[mobType].spawnWeight;
     if (roll < 0) return mobType;
   }
-  return candidates[candidates.length - 1][0];
+  // 계산 오차로 끝까지 못 고른 경우 마지막 종류
+  return candidates[candidates.length - 1];
 }
 
 /**

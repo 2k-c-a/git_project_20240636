@@ -48,7 +48,11 @@ function dismountMob() {
   mob.body.velocity.set(0, 0, 0);
 }
 
-document.addEventListener('keydown', (event) => {
+/**
+ * F 키: 말을 타고 있으면 내리고, 안 타고 있으면 가까운 친해진 말에 올라탄다.
+ * @param {KeyboardEvent} event
+ */
+function handleRideKey(event) {
   if (event.code !== 'KeyF') return;
   if (!state.isPlaying || state.isGameOver || state.isInventoryOpen) return;
   if (state.riddenMob !== null) {
@@ -56,7 +60,8 @@ document.addEventListener('keydown', (event) => {
   } else if (!tryMountNearbyMob()) {
     showMessage('가까이에 탈 수 있는 말이 없습니다 (말에 5초 동안 딱 붙어 있으면 친해집니다)', 2);
   }
-});
+}
+document.addEventListener('keydown', handleRideKey);
 
 // ===== 2. 탄 채로 움직이기 =====
 /**

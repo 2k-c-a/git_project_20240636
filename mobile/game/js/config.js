@@ -21,6 +21,9 @@ const CONFIG = {
   WATER_LEVEL: 4,           // 물 높이. 땅이 이보다 낮은 곳은 물이 찬다 (y < WATER_LEVEL 인 빈 칸 = 물)
   RIVER_SCALE: 0.008,       // 작을수록 강이 길고 완만하게 굽는다
   RIVER_WIDTH: 0.05,        // 클수록 강이 넓어진다 (노이즈 값 기준)
+  WATER_FLOW_DISTANCE: 7,   // 물이 옆으로 퍼질 수 있는 최대 칸 수 (물 샘에서부터)
+  WATER_FLOW_STEP_SECONDS: 0.25, // 물이 한 칸 흘러가는 데 걸리는 시간(초)
+  FLOWING_WATER_STORAGE_KEY: 'voxelWorld:flowingWater:v1', // 흘러나온 물 저장 이름
   BEACH_HEIGHT: 1,          // 물 높이보다 이만큼 높은 곳까지는 모래 (물가 모래밭)
   CHERRY_BIOME_THRESHOLD: 0.35, // 벚꽃 지역 노이즈가 이 값보다 크면 그곳 나무는 벚꽃나무
   FLOWER_CHANCE: 0.05,      // 잔디 한 칸 위에 꽃이 필 확률

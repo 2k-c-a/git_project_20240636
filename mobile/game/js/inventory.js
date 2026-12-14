@@ -151,13 +151,18 @@ function selectHotbarSlot(index) {
   renderInventory();
 }
 
-document.addEventListener('keydown', (event) => {
+/**
+ * 숫자키 1~9 를 누르면 그 번호의 핫바 칸을 고른다.
+ * @param {KeyboardEvent} event
+ */
+function handleHotbarNumberKey(event) {
   // event.code 예: 'Digit1' → 끝의 숫자만 떼어 낸다 ('Digit0' 은 핫바에 없으므로 무시된다)
   if (!event.code.startsWith('Digit')) return;
   const slotNumber = Number(event.code.slice('Digit'.length));
   // 화면의 번호는 1부터, 배열 번호는 0부터 시작하므로 1을 뺀다
   selectHotbarSlot(slotNumber - 1);
-});
+}
+document.addEventListener('keydown', handleHotbarNumberKey);
 
 // ===== 4. 인벤토리 창 (I 키) =====
 /**
@@ -186,7 +191,11 @@ function closeInventoryWindow(shouldResume) {
   if (shouldResume) lockPointer();
 }
 
-document.addEventListener('keydown', (event) => {
+/**
+ * I 키로 인벤토리 창을 열고 닫는다. 창이 열린 채로 ESC 를 누르면 닫고 일시정지 화면으로 간다.
+ * @param {KeyboardEvent} event
+ */
+function handleInventoryKey(event) {
   if (event.code === 'KeyI') {
     if (state.isInventoryOpen) {
       closeInventoryWindow(true);
@@ -197,7 +206,8 @@ document.addEventListener('keydown', (event) => {
     // 창이 열린 채로 ESC 를 누르면 창을 닫고 일시정지 화면으로
     closeInventoryWindow(false);
   }
-});
+}
+document.addEventListener('keydown', handleInventoryKey);
 
 /**
  * 인벤토리 창에서 칸을 클릭하면: 처음 클릭은 집어 들고, 두 번째 클릭한 칸과 자리를 바꾼다.
@@ -219,6 +229,7 @@ function handleInventoryGridClick(event) {
   }
   handleInventoryChanged();
 }
+// 인벤토리 창의 칸을 클릭하면 handleInventoryGridClick 이 불린다
 inventoryGrid.addEventListener('click', handleInventoryGridClick);
 
 /**

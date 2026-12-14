@@ -13,6 +13,10 @@
  */
 function createRandom(seed) {
   let value = seed;
+  /**
+   * 다음 난수 하나를 돌려준다. (호출할 때마다 value 가 바뀌어 다른 수가 나온다)
+   * @returns {number} 0 이상 1 미만
+   */
   return function getNextRandom() {
     // 비트 연산으로 값을 마구 섞는다 (원리는 몰라도 된다: "섞는 공식"이라고 생각하자)
     value = (value + 0x6d2b79f5) | 0;
@@ -27,6 +31,8 @@ function createRandom(seed) {
  * 노이즈: 가까운 좌표끼리는 비슷한 값, 먼 좌표는 다른 값을 주는 "부드러운 난수".
  * 이 값을 땅 높이로 쓰면 자연스러운 산과 계곡이 생긴다.
  * (Stefan Gustavson 의 공개 알고리즘을 따라 직접 구현 — 외부 라이브러리 없음)
+ * NOTE: 이 함수 안쪽은 수학 공식이라 한 줄씩 이해하지 않아도 괜찮다.
+ *       "좌표를 넣으면 부드럽게 변하는 -1 ~ 1 값이 나온다"는 결과만 알면 게임을 고칠 수 있다.
  * @param {number} seed - 씨앗값
  * @returns {function(number, number): number} (x, z) 를 넣으면 -1 ~ 1 값을 돌려주는 함수
  */
@@ -49,7 +55,13 @@ function createNoise2D(seed) {
   const SKEW = 0.5 * (Math.sqrt(3) - 1);
   const UNSKEW = (3 - Math.sqrt(3)) / 6;
 
-  // 삼각형 꼭짓점 하나가 이 위치에 주는 영향
+  /**
+   * 삼각형 꼭짓점 하나가 이 위치에 주는 영향을 계산한다.
+   * @param {number} gradientIndex - 이 꼭짓점에서 쓸 기울기 번호
+   * @param {number} x - 꼭짓점에서 이 위치까지의 x 거리
+   * @param {number} y - 꼭짓점에서 이 위치까지의 y 거리
+   * @returns {number} 영향의 크기 (꼭짓점에서 멀면 0)
+   */
   function getCornerValue(gradientIndex, x, y) {
     let falloff = 0.5 - x * x - y * y; // 꼭짓점에서 멀수록 작아진다
     if (falloff < 0) return 0;         // 너무 멀면 영향 없음
@@ -58,6 +70,10 @@ function createNoise2D(seed) {
     return falloff * falloff * (gradient[0] * x + gradient[1] * y);
   }
 
+  /**
+   * (xInput, yInput) 위치의 노이즈 값을 구한다.
+   * @returns {number} 대략 -1 ~ 1
+   */
   return function noise2D(xInput, yInput) {
     // 1) 이 점이 들어 있는 삼각형을 찾는다
     const skewAmount = (xInput + yInput) * SKEW;

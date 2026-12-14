@@ -16,9 +16,21 @@ const SCREEN_CENTER = new THREE.Vector2(0, 0);
  * @param {string|null} blockType - 놓을 블록 종류. null 이면 부수기
  */
 function setBlock(x, y, z, blockType) {
-  changedBlocks.set(getBlockKey(x, y, z), blockType);
+  const key = getBlockKey(x, y, z);
+  changedBlocks.set(key, blockType);
+  // 흘러나온 물이 있던 자리에 블록을 놓으면 그 물은 밀려나 없어진다
+  flowingWater.delete(key);
   // 바뀔 때마다 바로 저장해서 새로고침해도 남아 있게 한다
   saveChangedBlocks();
+  // 주변 물이 이 칸으로 흘러 들어오거나, 물길이 막혀 빠지도록 검사를 예약한다
+  scheduleWaterCheckAround(x, y, z);
+  rebuildChunksAround(x, z);
+}
+
+/**
+ * (x, z) 칸이 속한 청크와, 그 앞뒤좌우 칸이 속한 청크를 다시 그린다.
+ */
+function rebuildChunksAround(x, z) {
   // 이 블록 + 앞뒤좌우 칸이 속한 청크를 모두 다시 그린다
   // NOTE: 청크 경계의 블록을 부수면 옆 청크의 가려졌던 면이 드러나므로 옆 청크도 다시 그려야 한다
   const chunkKeysToRebuild = new Set();
@@ -91,6 +103,7 @@ function handleMouseDown(event) {
     }
     if (target === null) return; // 닿는 블록도 없으면 아무것도 안 함
     // 지우기 전에 종류를 알아 둔다 (파편 색과 인벤토리에 넣을 종류)
+    // ...target.block : [x, y, z] 배열을 x, y, z 세 값으로 펼쳐서 넘긴다
     const brokenBlockType = getBlock(...target.block);
     // 기반암처럼 깨지지 않는 블록은 부술 수 없다
     if (BLOCK_TYPES[brokenBlockType].isUnbreakable) return;
@@ -139,6 +152,8 @@ function isBlockTouchingBody(blockPosition, body) {
   const isOverlapZ = z < body.position.z + halfWidth && z + 1 > body.position.z - halfWidth;
   return isOverlapX && isOverlapY && isOverlapZ;
 }
+
+// 마우스 버튼을 누르면 handleMouseDown 이 불린다
 document.addEventListener('mousedown', handleMouseDown);
 // 우클릭 때 브라우저 기본 메뉴(뒤로 가기, 검사 등)가 뜨지 않게 막는다
 document.addEventListener('contextmenu', (event) => event.preventDefault());

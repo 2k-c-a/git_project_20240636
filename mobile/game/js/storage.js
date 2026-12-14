@@ -69,6 +69,8 @@ function loadChangedBlocks() {
 function resetSavedWorld() {
   localStorage.removeItem(CONFIG.STORAGE_KEY);
   changedBlocks.clear();
+  // 흘러나온 물도 지운다 (원래 지형의 강·호수만 남는다)
+  clearFlowingWater();
   // 인벤토리도 비운다 (안 비우면 초기화 → 다시 부수기로 블록을 끝없이 불릴 수 있다)
   clearInventory();
   // 화면에 있는 청크를 모두 다시 그려 원래 지형으로 돌린다
@@ -147,7 +149,12 @@ function loadInventory() {
   }
 }
 
-document.addEventListener('keydown', (event) => {
-  // 게임 중일 때만 R 키로 초기화한다 (안내 화면에서 실수로 누르는 것을 막기 위해)
+/**
+ * R 키를 누르면 세상을 처음 지형으로 되돌린다.
+ * 게임 중일 때만 동작한다 (안내 화면에서 실수로 누르는 것을 막기 위해).
+ * @param {KeyboardEvent} event
+ */
+function handleResetKey(event) {
   if (event.code === 'KeyR' && state.isPlaying) resetSavedWorld();
-});
+}
+document.addEventListener('keydown', handleResetKey);

@@ -3,6 +3,7 @@
  * 역할: 지형 높이·블록 조회(물·강·꽃 포함), 나무, 블록 메시 만들기, 청크(무한 지형) 관리.
  * 사용처: index.html 에서 <script src="js/world.js"> 로 불러온다.
  * 의존: config.js, scene.js, noise.js (먼저 불러와야 함)
+ *       getBlock 은 water-flow.js 의 flowingWater 도 쓴다 (게임이 시작된 뒤에만 불리므로 순서 문제 없음)
  */
 
 // ===== 1. 지형 높이와 블록 조회 =====
@@ -88,8 +89,10 @@ function getBlockKey(x, y, z) {
 function getBlock(x, y, z) {
   // 땅 아래(y < 0)나 쌓을 수 있는 높이 위는 비어 있다 (가로 방향으로는 끝이 없다)
   if (y < 0 || y >= WORLD_HEIGHT_LIMIT) return null;
-  // 플레이어가 바꾼 칸이면 바뀐 값을 먼저 돌려준다
   const key = getBlockKey(x, y, z);
+  // 흘러나온 물이 있는 칸이면 물 (flowingWater 는 water-flow.js 에 있다)
+  if (flowingWater.has(key)) return 'water';
+  // 플레이어가 바꾼 칸이면 바뀐 값을 먼저 돌려준다
   if (changedBlocks.has(key)) return changedBlocks.get(key);
   // 나무(줄기·잎) 자리면 나무 블록
   if (treeBlocks.has(key)) return treeBlocks.get(key);
@@ -391,8 +394,7 @@ function buildTerrainMesh(startX, startZ, size) {
           continue;
         }
         const isWater = shape === 'liquid';
-        // 물 윗면은 조금 낮춰서 물가 땅보다 살짝 아래에 수면이 보이게 한다 (위에도 물이면 그대로)
-        const topOffset = isWater && getBlock(x, y + 1, z) !== 'water' ? -0.1 : 0;
+        const topOffset = isWater ? getWaterTopOffset(x, y, z) : 0;
         for (const face of BLOCK_FACES) {
           const [nx, ny, nz] = face.normal;
           const neighbor = getBlock(x + nx, y + ny, z + nz);
@@ -420,6 +422,18 @@ function buildTerrainMesh(startX, startZ, size) {
     mesh.add(waterMesh);
   }
   return mesh;
+}
+
+/**
+ * 물 블록 윗면을 얼마나 낮춰 그릴지 정한다.
+ * 물 샘은 살짝(0.1) 낮추고, 멀리 흘러온 물일수록 더 낮게 그려서 물이 얕아지는 것처럼 보이게 한다.
+ * 바로 위에도 물이 있으면 낮추지 않는다 (위아래 물이 이어져 보이게).
+ * @returns {number} 0 또는 음수 (윗면을 내릴 양)
+ */
+function getWaterTopOffset(x, y, z) {
+  if (getBlock(x, y + 1, z) === 'water') return 0;
+  const flowLevel = getWaterFlowLevel(x, y, z); // 0 = 물 샘, 1 이상 = 흘러온 물
+  return -0.1 - flowLevel * 0.1;
 }
 
 // X 자로 엇갈린 두 장의 판 (꽃 그림용). 블록 안쪽 대각선 두 개

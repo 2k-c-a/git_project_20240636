@@ -155,6 +155,7 @@ function handlePointerLockChange() {
   // 게임 중이 아니면 안내 화면을 보여 준다 (단, 게임 오버 화면이나 인벤토리 창이 떠 있으면 그것이 대신 보인다)
   startScreen.classList.toggle('is-hidden', state.isPlaying || state.isGameOver || state.isInventoryOpen);
 }
+// 마우스 잠금이 걸리거나 풀릴 때마다 handlePointerLockChange 가 불린다
 document.addEventListener('pointerlockchange', handlePointerLockChange);
 
 /**
@@ -172,6 +173,7 @@ function handleMouseMove(event) {
   const maxPitch = Math.PI / 2 - 0.01;
   state.pitch = Math.max(-maxPitch, Math.min(maxPitch, state.pitch));
 }
+// 마우스를 움직일 때마다 handleMouseMove 가 불린다
 document.addEventListener('mousemove', handleMouseMove);
 
 // 키를 누르면 목록에 넣고, 떼면 뺀다 (event.code: 'KeyW', 'Space' 처럼 자판 위치 이름)

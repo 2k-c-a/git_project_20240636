@@ -50,6 +50,8 @@ function update(dt) {
     updateMobs(dt);
     // 화살 날리기·맞히기
     updateArrows(dt);
+    // 물 흘려보내기
+    updateWaterFlow(dt);
     // 맞은 뒤 무적 시간 줄이기
     updateInvincibility(dt);
     // 맞은 지 조금 지나면 체력이 천천히 찬다
@@ -132,6 +134,8 @@ function gameLoop() {
 
 // 저장해 둔 블록 변경 내용을 먼저 불러온다 (청크를 만들기 전에 해야 반영된다)
 loadChangedBlocks();
+// 흘러나온 물도 불러온다
+loadFlowingWater();
 // 저장해 둔 인벤토리를 불러와 핫바를 그린다
 loadInventory();
 renderInventory();
