@@ -7,7 +7,9 @@
 
 // ===== 1. 설정 (값은 여기서만 바꾼다) =====
 const CONFIG = {
-  SKY_COLOR: 0x87ceeb,      // 하늘색
+  SKY_COLOR: 0x3d5a80,      // 하늘색 (좀비가 나오는 밤 분위기라 조금 어두운 파랑)
+  AMBIENT_LIGHT_INTENSITY: 0.45, // 전체를 은은하게 비추는 빛 세기 (낮을수록 어둡다)
+  SUN_LIGHT_INTENSITY: 0.6,  // 한 방향에서 비추는 빛 세기 (면마다 밝기 차이를 만든다)
   WORLD_SEED: 20240636,     // 지형 모양을 정하는 씨앗값. 같은 값이면 항상 같은 지형이 나온다
   CHUNK_SIZE: 16,           // 한 청크의 가로/세로 블록 수
   RENDER_DISTANCE: 3,       // 청크 단위. 클수록 멀리 보이지만 느려짐
@@ -16,6 +18,14 @@ const CONFIG = {
   MAX_TERRAIN_HEIGHT: 24,   // 지형 최대 높이 (블록 수)
   TERRAIN_SCALE: 0.03,      // 작을수록 산이 넓고 완만해진다
   TERRAIN_AMPLITUDE: 10,    // 클수록 산은 높고 계곡은 깊어진다
+  SNOW_HEIGHT: 15,          // 표면 블록 높이가 이 값 이상이면 눈
+  DIRT_DEPTH: 3,            // 표면 아래 흙 층 두께 (그 아래는 돌)
+  ZOMBIE_COUNT: 5,          // 동시에 나오는 좀비 수
+  ZOMBIE_SPEED: 1.5,        // 좀비 걷는 속도 (초당 블록 수, 플레이어보다 느리게)
+  ZOMBIE_SPAWN_MIN_DISTANCE: 12, // 플레이어로부터 이 거리 ~ 아래 거리 사이에 나타난다
+  ZOMBIE_SPAWN_MAX_DISTANCE: 20,
+  ZOMBIE_DESPAWN_DISTANCE: 48,   // 이보다 멀어진 좀비는 플레이어 근처로 다시 보낸다
+  ZOMBIE_STOP_DISTANCE: 0.5,     // 이만큼 가까우면 멈춘다 (플레이어 위치에서 떨리지 않게)
   REACH_DISTANCE: 5,        // 블록을 조준·설치할 수 있는 최대 거리 (블록 단위)
   PLAYER_SPEED: 5,          // 초당 이동 블록 수
   PLAYER_WIDTH: 0.6,        // 플레이어 몸 가로·세로 (1보다 작아야 한 칸 통로를 지나갈 수 있다)
@@ -55,10 +65,10 @@ document.body.appendChild(renderer.domElement);
 
 // ===== 3. 빛 =====
 // 은은한 전체 빛: 그림자 쪽도 너무 까맣지 않게 한다
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+const ambientLight = new THREE.AmbientLight(0xffffff, CONFIG.AMBIENT_LIGHT_INTENSITY);
 scene.add(ambientLight);
 // 햇빛: 한 방향에서 비추어 면마다 밝기가 달라 입체감이 생긴다
-const sunLight = new THREE.DirectionalLight(0xffffff, 0.8);
+const sunLight = new THREE.DirectionalLight(0xffffff, CONFIG.SUN_LIGHT_INTENSITY);
 sunLight.position.set(50, 100, 30);
 scene.add(sunLight);
 
@@ -72,6 +82,7 @@ const TEXTURES = {
   'wood': { fallbackColor: 0xa0703c },
   'stone': { fallbackColor: 0x8a8a8a },
   'brick': { fallbackColor: 0xb5452f },
+  'snow': { fallbackColor: 0xf4f8fb },
 };
 
 // 블록 종류마다 대표 색과, 윗면·옆면·아랫면에 붙일 텍스처 이름을 정한다 (키는 소문자 문자열)
@@ -81,6 +92,7 @@ const BLOCK_TYPES = {
   wood: { color: 0xa0703c, faces: { top: 'wood', side: 'wood', bottom: 'wood' } },
   stone: { color: 0x8a8a8a, faces: { top: 'stone', side: 'stone', bottom: 'stone' } },
   brick: { color: 0xb5452f, faces: { top: 'brick', side: 'brick', bottom: 'brick' } },
+  snow: { color: 0xf4f8fb, faces: { top: 'snow', side: 'snow', bottom: 'snow' } },
 };
 
 // ===== 5. 지형 생성 (심플렉스 노이즈) =====
@@ -210,8 +222,27 @@ function getBlock(x, y, z) {
   // 플레이어가 바꾼 칸이면 바뀐 값을 먼저 돌려준다
   const key = getBlockKey(x, y, z);
   if (changedBlocks.has(key)) return changedBlocks.get(key);
-  // 땅 높이보다 낮은 칸은 잔디 블록
-  return y < getTerrainHeight(x, z) ? 'grass' : null;
+  // 땅 높이 이상은 공기(빈 칸)
+  const terrainHeight = getTerrainHeight(x, z);
+  if (y >= terrainHeight) return null;
+  return getTerrainBlockType(y, terrainHeight);
+}
+
+/**
+ * 원래 지형에서 높이 y 칸이 어떤 블록인지 정한다. (높이별 지형)
+ * @param {number} y - 블록 높이
+ * @param {number} terrainHeight - 이 기둥의 땅 높이 (맨 위 블록은 y = terrainHeight - 1)
+ * @returns {string} 블록 종류
+ */
+function getTerrainBlockType(y, terrainHeight) {
+  // 위에서부터 몇 번째 칸인가 (0 = 맨 위 표면)
+  const depth = terrainHeight - 1 - y;
+  if (depth === 0) {
+    // 표면: 높은 산꼭대기는 눈, 나머지는 잔디
+    return y >= CONFIG.SNOW_HEIGHT ? 'snow' : 'grass';
+  }
+  // 표면 바로 아래 몇 칸은 흙, 그보다 깊으면 돌
+  return depth <= CONFIG.DIRT_DEPTH ? 'dirt' : 'stone';
 }
 
 // ===== 6. 지형을 화면에 그리기 (메시 만들기) =====
@@ -895,7 +926,121 @@ function updateParticles(dt) {
   }
 }
 
-// ===== 15. 갱신 (update) =====
+// ===== 15. 좀비 =====
+// 지금 세상에 있는 좀비 목록. 각 좀비 = { body: 몸체(물리), mesh: 화면에 보이는 모양 }
+const zombies = [];
+
+// PERF: 좀비들은 모양·재질이 같으므로 하나씩만 만들어 모두 같이 쓴다
+// 좀비 모양 (직접 디자인한 단순한 상자 인형): 몸통 + 머리 + 눈 두 개
+const ZOMBIE_PARTS = {
+  bodyGeometry: new THREE.BoxGeometry(0.6, 1.3, 0.4),
+  headGeometry: new THREE.BoxGeometry(0.5, 0.5, 0.5),
+  eyeGeometry: new THREE.BoxGeometry(0.1, 0.08, 0.02),
+  bodyMaterial: new THREE.MeshLambertMaterial({ color: 0x3b6e5a }),
+  headMaterial: new THREE.MeshLambertMaterial({ color: 0x6fa36a }),
+  eyeMaterial: new THREE.MeshBasicMaterial({ color: 0xff3030 }), // Basic: 빛과 상관없이 밝게 보여 어둠 속에서도 눈이 빛남
+};
+
+/**
+ * 좀비 한 마리의 모양(Group)을 만든다. 발 위치가 (0, 0, 0)이고 얼굴은 +z 쪽을 본다.
+ * @returns {THREE.Group}
+ */
+function createZombieMesh() {
+  // Group: 여러 Mesh 를 하나로 묶어 함께 움직이게 하는 상자
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(ZOMBIE_PARTS.bodyGeometry, ZOMBIE_PARTS.bodyMaterial);
+  body.position.y = 0.65; // 몸통 높이의 절반 → 몸통 바닥이 발 위치
+  const head = new THREE.Mesh(ZOMBIE_PARTS.headGeometry, ZOMBIE_PARTS.headMaterial);
+  head.position.y = 1.55; // 몸통(1.3) 위에 머리 절반(0.25)
+  group.add(body, head);
+  // 눈 두 개를 얼굴 앞면(+z)에 붙인다
+  for (const eyeX of [-0.12, 0.12]) {
+    const eye = new THREE.Mesh(ZOMBIE_PARTS.eyeGeometry, ZOMBIE_PARTS.eyeMaterial);
+    eye.position.set(eyeX, 1.6, 0.26);
+    group.add(eye);
+  }
+  return group;
+}
+
+/**
+ * 좀비를 플레이어 주변의 무작위 위치(땅 위)로 보낸다.
+ * @param {{body: object, mesh: THREE.Group}} zombie
+ */
+function placeZombieNearPlayer(zombie) {
+  const player = state.player;
+  // 무작위 방향과 거리
+  const angle = Math.random() * Math.PI * 2;
+  const minDistance = CONFIG.ZOMBIE_SPAWN_MIN_DISTANCE;
+  const distance = minDistance + Math.random() * (CONFIG.ZOMBIE_SPAWN_MAX_DISTANCE - minDistance);
+  const x = Math.floor(player.position.x + Math.cos(angle) * distance);
+  const z = Math.floor(player.position.z + Math.sin(angle) * distance);
+  // 그 칸의 땅 위에 세운다. 플레이어가 쌓은 블록에 묻히면 빠져나올 때까지 한 칸씩 올린다
+  const body = zombie.body;
+  body.position.set(x + 0.5, getTerrainHeight(x, z), z + 0.5);
+  while (isBodyColliding(body) && body.position.y < WORLD_HEIGHT_LIMIT) {
+    body.position.y += 1;
+  }
+  body.velocity.set(0, 0, 0);
+  zombie.mesh.position.copy(body.position);
+}
+
+/**
+ * 설정한 수만큼 좀비를 만든다. (게임 시작 시 한 번)
+ */
+function initZombies() {
+  for (let i = 0; i < CONFIG.ZOMBIE_COUNT; i++) {
+    const zombie = {
+      // 몸 크기는 플레이어와 같게 → 플레이어가 지나가는 곳은 좀비도 지나간다
+      body: createBody(new THREE.Vector3(), CONFIG.PLAYER_WIDTH, CONFIG.PLAYER_HEIGHT),
+      mesh: createZombieMesh(),
+    };
+    placeZombieNearPlayer(zombie);
+    scene.add(zombie.mesh);
+    zombies.push(zombie);
+  }
+}
+
+/**
+ * 좀비들을 플레이어 쪽으로 걷게 한다. (중력·충돌은 플레이어와 같은 updateBody 사용)
+ * @param {number} dt - 흐른 시간(초)
+ */
+function updateZombies(dt) {
+  const playerPosition = state.player.position;
+  for (const zombie of zombies) {
+    const body = zombie.body;
+    // 플레이어까지의 가로 방향 (높이 차이는 무시)
+    const toPlayer = new THREE.Vector3(playerPosition.x - body.position.x, 0, playerPosition.z - body.position.z);
+    const distance = toPlayer.length();
+
+    // 너무 멀어지거나 세상 밖으로 떨어진 좀비는 근처로 다시 보낸다 (좀비 수가 늘지 않게 재사용)
+    if (distance > CONFIG.ZOMBIE_DESPAWN_DISTANCE || body.position.y < CONFIG.FALL_LIMIT_Y) {
+      placeZombieNearPlayer(zombie);
+      continue;
+    }
+
+    // 플레이어 쪽으로 걷는다 (아주 가까우면 멈춤)
+    const direction = toPlayer.normalize();
+    const speed = distance > CONFIG.ZOMBIE_STOP_DISTANCE ? CONFIG.ZOMBIE_SPEED : 0;
+    body.velocity.x = direction.x * speed;
+    body.velocity.z = direction.z * speed;
+
+    const oldX = body.position.x;
+    const oldZ = body.position.z;
+    updateBody(body, dt);
+    // 걸으려 했는데 거의 못 움직였으면 블록에 막힌 것 → 땅에 있을 때 점프해서 넘어간다
+    const movedDistance = Math.hypot(body.position.x - oldX, body.position.z - oldZ);
+    const isBlocked = speed > 0 && movedDistance < speed * dt * 0.5;
+    if (isBlocked && body.isOnGround) {
+      body.velocity.y = CONFIG.JUMP_POWER;
+    }
+
+    // 화면 속 모양을 몸체 위치로 옮기고, 얼굴(+z)이 플레이어를 보게 돌린다
+    zombie.mesh.position.copy(body.position);
+    zombie.mesh.rotation.y = Math.atan2(direction.x, direction.z);
+  }
+}
+
+// ===== 16. 갱신 (update) =====
 /**
  * WASD 입력에 따라 이번 프레임에 움직일 가로 방향을 구한다.
  * @returns {THREE.Vector3} 길이 1(또는 0)인 이동 방향 (y 는 항상 0)
@@ -944,6 +1089,8 @@ function update(dt) {
       player.position.copy(SPAWN_POSITION);
       player.velocity.set(0, 0, 0);
     }
+    // 좀비가 플레이어를 쫓아온다
+    updateZombies(dt);
   }
 
   // 플레이어 주변 청크를 만들고 먼 청크를 정리한다
@@ -960,7 +1107,7 @@ function update(dt) {
   camera.rotation.set(state.pitch, state.yaw, 0);
 }
 
-// ===== 16. 게임 루프 (입력 → 갱신 → 그리기) =====
+// ===== 17. 게임 루프 (입력 → 갱신 → 그리기) =====
 // 시계: 프레임 사이에 흐른 시간을 재는 도구
 const clock = new THREE.Clock();
 
@@ -980,6 +1127,8 @@ function gameLoop() {
 
 // 저장해 둔 블록 변경 내용을 먼저 불러온다 (청크를 만들기 전에 해야 반영된다)
 loadChangedBlocks();
+// 좀비를 만든다
+initZombies();
 // 시작 전에 발밑과 바로 옆 청크(3×3 = 9개)는 미리 만들어 둔다 (나머지는 게임 루프에서 조금씩)
 updateChunks(9);
 // 게임 루프 시작
